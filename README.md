@@ -1,6 +1,6 @@
 # DevTube
 
-🔗 **Live app:** [https://nitesh123-nits.github.io/DevTube/](https://nitesh123-nits.github.io/DevTube/) · installable as a PWA (open it on your phone → *Add to Home screen*)
+🔗 **Live app:** [https://nitesh123-nits.github.io/Devtube/](https://nitesh123-nits.github.io/Devtube/) · installable as a PWA (open it on your phone → *Add to Home screen*)
 
 A YouTube-style PWA for software engineers that shows developer content only: Java, Spring Boot, system design (HLD), LLD, distributed systems, microservices, Kafka, databases, DevOps, cloud, AI/ML, Python, DSA, plus video podcasts.
 
