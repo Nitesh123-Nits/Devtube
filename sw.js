@@ -1,8 +1,8 @@
 // DevTube service worker: offline app shell + cached thumbnails & fonts.
-const VERSION = 'devtube-v1.4.0';
+const VERSION = 'devtube-v1.5.0';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
-  './js/app.js', './js/api.js', './js/feed.js', './js/player.js', './js/store.js', './js/ui.js', './js/catalog.js',
+  './js/app.js', './js/api.js', './js/feed.js', './js/player.js', './js/store.js', './js/ui.js', './js/catalog.js', './js/search.js',
   './icons/icon-192.png', './icons/icon-512.png',
 ];
 const RUNTIME = 'devtube-runtime';
@@ -13,7 +13,7 @@ self.addEventListener('install', (e) => {
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(
-    keys.filter((k) => k !== VERSION && k !== RUNTIME).map((k) => caches.delete(k)),
+    keys.filter((k) => k.startsWith('devtube-') && k !== VERSION && k !== RUNTIME).map((k) => caches.delete(k)),
   )).then(() => self.clients.claim()));
 });
 

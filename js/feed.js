@@ -17,6 +17,13 @@ function snapshotVideos(snap, channelId) {
   }));
 }
 
+// Every video any feed has shown this session — instant search indexes these too.
+export const SEEN = new Map();
+function remember(list) {
+  list.forEach((v) => SEEN.set(v.id, v));
+  if (SEEN.size > 8000) [...SEEN.keys()].slice(0, SEEN.size - 8000).forEach((k) => SEEN.delete(k));
+}
+
 // ── Channel registry: catalog + custom − hidden. Snapshot first, API only for the rest.
 let registry = null, registrySig = '';
 export async function channels() {
@@ -122,6 +129,7 @@ export class Feed {
         this.rr = (this.rr + 1) % Math.max(1, this.sources.length);
       }
     }
+    remember(out);
     return out;
   }
 }

@@ -422,3 +422,12 @@ body[data-view="reels"] main { padding: 0; }
 }
 @media (min-width: 861px) and (max-width: 1200px) { .grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* ── instant search */
+.search-big .sb-clear { margin-right: 6px; }
+.search-big .sb-clear[hidden] { display: none; }
+.quick .chips.scroll { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 0 0 12px; }
+.quick .chips.scroll::-webkit-scrollbar { display: none; }
+.quick .chip { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.quick .chip img { width: 20px; height: 20px; border-radius: 50%; }
+.search-info { margin-top: -6px; }

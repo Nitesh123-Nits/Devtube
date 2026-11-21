@@ -4,6 +4,7 @@ import { settings, saved, liked, history, progress, notes, stats, follows, searc
 import { provider, hasKey, thumb } from './api.js';
 import { Feed, channelSource, activeChannels, channels, invalidateChannels, topicFeed, homeFeed, reelsFeed, podcastFeed, searchFeed } from './feed.js';
 import { openPlayer, closePlayer, createPlayer } from './player.js';
+import { CombinedSearchFeed, quickMatches, warmIndex } from './search.js';
 import { h, esc, icon, videoCard, skeletons, infinite, toast, fmtTime, fmtMinutes, timeAgo } from './ui.js';
 
 const main = document.getElementById('main');
@@ -379,32 +380,88 @@ async function viewChannel({ token, args: [channelId], params }) {
   mountGrid(grid, Promise.resolve(new Feed([channelSource(ch)], { mode, strict: false })), { token });
 }
 
+// Search: instant results as you type (on-device index), then live YouTube results
+// appended forever as you scroll. Live search waits until typing pauses (saves quota).
 function viewSearch({ token, params }) {
-  const q = (params.get('q') || '').trim();
+  let q = (params.get('q') || '').trim();
   const d = params.get('d') || '';
   main.append(h(`<form class="search-big" role="search">
-    ${icon('search')}<input name="q" value="${esc(q)}" placeholder="Search Spring Boot, Kafka, LLD, Kubernetes…" autocomplete="off" enterkeyhint="search"></form>`));
+    ${icon('search')}<input name="q" value="${esc(q)}" placeholder="Search Spring Boot, Kafka, LLD, Kubernetes…" autocomplete="off" enterkeyhint="search" spellcheck="false">
+    <button type="button" class="icon-btn sb-clear" aria-label="Clear" ${q ? '' : 'hidden'}>${icon('x')}</button></form>`));
   const form = main.querySelector('.search-big');
-  form.addEventListener('submit', (e) => { e.preventDefault(); const v = form.q.value.trim(); if (v) location.hash = `#/search?q=${encodeURIComponent(v)}`; });
-  if (!q) {
-    setTimeout(() => form.q.focus(), 50);
+  const input = form.q, clearBtn = form.querySelector('.sb-clear');
+  const tabsEl = h('<div class="tabs"></div>');
+  const quickEl = h('<div class="quick"></div>');
+  const infoEl = h('<p class="mono dim small pad search-info"></p>');
+  const results = h('<div></div>');
+  const ideasEl = h('<section class="pad"></section>');
+  main.append(tabsEl, quickEl, infoEl, results, ideasEl);
+
+  let resTeardown = [], commit = null, commitTimer = null, pushTimer = null, typeTimer = null, gen = 0;
+  teardown.push(() => { resTeardown.forEach((fn) => { try { fn(); } catch {} }); clearTimeout(commitTimer); clearTimeout(pushTimer); clearTimeout(typeTimer); });
+
+  const ideas = ['Spring Boot 3 microservices', 'Kafka exactly-once', 'design rate limiter', 'LLD parking lot', 'Kubernetes operators', 'virtual threads Java 21', 'RAG with Spring AI', 'consistent hashing'];
+  function showIdeas() {
     const recent = searches.recent();
-    const ideas = ['Spring Boot 3 microservices', 'Kafka exactly-once', 'design rate limiter', 'LLD parking lot', 'Kubernetes operators', 'virtual threads Java 21', 'RAG with Spring AI', 'consistent hashing'];
-    main.append(h(`<section class="pad">
-      ${recent.length ? `<div class="row-h"><h2>Recent</h2><button class="mono small link" data-clear>clear</button></div>
-      <div class="chips wrap">${recent.map((r) => `<a class="chip" href="#/search?q=${encodeURIComponent(r)}">${icon('clock')} ${esc(r)}</a>`).join('')}</div>` : ''}
+    ideasEl.innerHTML = `${recent.length ? `<div class="row-h"><h2>Recent</h2><button class="mono small link" data-clear>clear</button></div>
+      <div class="chips wrap">${recent.map((r) => `<button class="chip" data-q="${esc(r)}">${icon('clock')} ${esc(r)}</button>`).join('')}</div>` : ''}
       <div class="row-h"><h2>Try</h2></div>
-      <div class="chips wrap">${ideas.map((r) => `<a class="chip" href="#/search?q=${encodeURIComponent(r)}">${esc(r)}</a>`).join('')}</div></section>`));
-    main.querySelector('[data-clear]')?.addEventListener('click', () => { searches.clear(); route(lastKey = ''); });
-    return;
+      <div class="chips wrap">${ideas.map((r) => `<button class="chip" data-q="${esc(r)}">${esc(r)}</button>`).join('')}</div>`;
   }
-  searches.push(q);
-  const base = `#/search?q=${encodeURIComponent(q)}`;
-  main.append(h(`<div class="tabs">
-    ${[['', 'All'], ['medium', '4–20 min'], ['long', 'Deep dives 20m+'], ['short', 'Shorts']].map(([k, n]) => `<a class="${d === k ? 'on' : ''}" href="${base}${k ? '&d=' + k : ''}">${n}</a>`).join('')}</div>`));
-  if (settings.get().strict) main.append(h('<p class="mono dim small pad">strict mode · only developer content is shown</p>'));
-  const grid = h('<div></div>'); main.append(grid);
-  mountGrid(grid, searchFeed(q, d), { token, emptyText: 'No developer videos matched. Try different keywords.' });
+  ideasEl.addEventListener('click', (e) => {
+    if (e.target.closest('[data-clear]')) { searches.clear(); showIdeas(); return; }
+    const c = e.target.closest('[data-q]'); if (c) { input.value = c.dataset.q; run(true); }
+  });
+
+  function render(live) {
+    const my = ++gen;
+    resTeardown.forEach((fn) => { try { fn(); } catch {} }); resTeardown = [];
+    clearTimeout(commitTimer);
+    const base = `#/search?q=${encodeURIComponent(q)}`;
+    window.history.replaceState(null, '', q ? base + (d ? '&d=' + d : '') : '#/search');
+    lastKey = '/search?' + new URLSearchParams(q ? (d ? { q, d } : { q }) : {}); // keep router from re-mounting
+    clearBtn.hidden = !q;
+    if (!q) { tabsEl.innerHTML = ''; quickEl.innerHTML = ''; infoEl.textContent = ''; results.innerHTML = ''; showIdeas(); return; }
+    ideasEl.innerHTML = '';
+    tabsEl.innerHTML = [['', 'All'], ['medium', '4–20 min'], ['long', 'Deep dives 20m+'], ['short', 'Shorts']]
+      .map(([k, n]) => `<a class="${d === k ? 'on' : ''}" href="${base}${k ? '&d=' + k : ''}">${n}</a>`).join('');
+    // live search starts when typing pauses (or right away on Enter / chip tap)
+    commit = new Promise((res) => { commitTimer = setTimeout(res, live ? 0 : 900); render.go = res; });
+    const feed = new CombinedSearchFeed(q, d, commit);
+    results.innerHTML = "";
+    const before = teardown.length;
+    mountGrid(results, Promise.resolve(feed), { token, emptyText: 'No developer videos matched. Try different keywords.' });
+    resTeardown = teardown.splice(before);
+    // quick chips: matching creators & topics
+    quickMatches(q).then(({ creators, topics }) => {
+      if (my !== gen) return;
+      quickEl.innerHTML = (topics.length || creators.length) ? `<div class="chips scroll">${
+        topics.map((t) => `<a class="chip" href="#/topic/${t.id}" style="--c:${t.color}">${t.icon} ${esc(t.name)}</a>`).join('')}${
+        creators.map((c) => `<a class="chip" href="#/channel/${encodeURIComponent(c.channelId)}">${c.thumb ? `<img src="${c.thumb}" alt="">` : '👤'} ${esc(c.name)}</a>`).join('')}</div>` : '';
+    });
+    // status line once local results are counted
+    const t0 = performance.now();
+    const tick = setInterval(() => {
+      if (my !== gen) return clearInterval(tick);
+      if (feed.local !== null) {
+        clearInterval(tick);
+        const ms = Math.max(1, Math.round(performance.now() - t0));
+        infoEl.textContent = `${feed.localCount} instant results · ${ms} ms${hasKey() ? '' : ' · live results via no-key mode'} · keep scrolling for more from YouTube`;
+      }
+    }, 30);
+    resTeardown.push(() => clearInterval(tick));
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => { if (q.length >= 2) searches.push(q); }, live ? 0 : 2000);
+  }
+  function run(live) { q = input.value.trim(); render(live); }
+
+  input.addEventListener('input', () => { clearTimeout(typeTimer); typeTimer = setTimeout(() => run(false), 90); });
+  form.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(typeTimer); input.blur(); if (input.value.trim() === q && render.go) render.go(); else run(true); });
+  clearBtn.addEventListener('click', () => { input.value = ''; run(false); input.focus(); });
+
+  warmIndex();
+  render(!!q);
+  if (!q) setTimeout(() => input.focus(), 50);
 }
 
 function viewLibrary() {
@@ -559,11 +616,22 @@ function onboarding() {
 }
 
 // ───────────────────────────── boot
-document.getElementById('top-search')?.addEventListener('submit', (e) => {
+// Top bar: typing jumps straight into the instant search page (focus carried over).
+const topSearch = document.getElementById('top-search');
+topSearch?.addEventListener('submit', (e) => {
   e.preventDefault();
   const q = e.target.q.value.trim();
   if (q) location.hash = `#/search?q=${encodeURIComponent(q)}`;
+  e.target.q.value = '';
 });
+topSearch?.q?.addEventListener('input', (e) => {
+  const v = e.target.value;
+  if (!v.trim()) return;
+  e.target.value = '';
+  location.hash = `#/search?q=${encodeURIComponent(v)}`;
+  setTimeout(() => { const inp = document.querySelector('.search-big input'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }, 30);
+});
+warmIndex();
 window.addEventListener('hashchange', route);
 onChange((what) => { if (what === 'import') invalidateChannels(); });
 

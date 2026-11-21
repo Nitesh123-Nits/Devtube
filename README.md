@@ -9,7 +9,13 @@ A YouTube-style PWA for software engineers that shows developer content only: Ja
 - **Explore**: 12 topic pages, each with Videos and Shorts tabs and infinite scroll.
 - **Reels**: a vertical swipe feed of dev Shorts. Only the reel on screen has a live player. Keyboard: ↑ ↓ / j k.
 - **Podcasts**: latest episodes from podcast channels, plus shelves (Java/Spring, Architecture, DevOps, AI, Career). Only episodes of 20 minutes or more are shown.
-- **Search**: strict developer-only filtering, with All / 4–20 min / 20 min+ / Shorts tabs.
+- **Search (instant + infinite)**:
+  - Results appear **as you type**, in milliseconds, from an on-device index: about 3,000 snapshot uploads, plus every video seen this session, plus your Library.
+  - Dev shorthands work (k8s, hld, lld, sb, dsa, rag, vt…), and one-typo matches are found ("kuberntes").
+  - Matching topics and creators show as quick chips.
+  - Keep scrolling and live YouTube results are appended forever, de-duplicated, with strict developer-only filtering and All / 4–20 min / 20 min+ / Shorts tabs.
+  - Live search only fires once typing pauses or on Enter, so typing never burns API quota.
+  - No-key mode asks all Piped servers at once and uses the first answer, instead of trying them one by one.
 - **Player**: picks up where you stopped, speed control from 1× to 2×, timestamped notes (tap one to jump to that moment), Watch later, Like, Share, Up next with autoplay.
 - **Library**: Continue watching, Watch later, Liked, all notes, history.
 - **Creators**: hide any curated channel, or add your own by @handle or UC… id.
@@ -56,6 +62,7 @@ css/styles.css        design system (dark, amber accent)
 js/catalog.js         topics, curated channels, podcast shelves, filters  ← curate here
 js/api.js             YouTubeProvider, PipedProvider, dev-content filter
 js/feed.js            Feed engine: multi-source round-robin, dedupe, paging
+js/search.js          instant on-device search index + combined infinite search feed
 js/player.js          IFrame API player sheet: resume, speed, notes
 js/store.js           localStorage store: settings, library, notes, stats, TTL cache
 js/ui.js              DOM helpers, cards, infinite scroll

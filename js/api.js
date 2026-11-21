@@ -140,22 +140,26 @@ class PipedProvider {
     this.good = null;
   }
 
+  // Fast path: the last server that worked gets 4 s; otherwise ALL servers are asked at
+  // once and the first good answer wins (instead of waiting 8 s per dead server in turn).
   async get(path, ttl = 2 * HOUR) {
     const cacheKey = `pp:${path}`;
     const hit = cache.get(cacheKey);
     if (hit) return hit;
-    const order = this.good ? [this.good, ...this.instances.filter((i) => i !== this.good)] : this.instances;
-    let lastErr;
-    for (const base of order) {
-      try {
-        const data = await fetchJson(base + path, 8000);
-        if (data?.error) throw new ApiError(data.message || data.error, 'piped');
-        this.good = base;
-        cache.set(cacheKey, data, ttl);
-        return data;
-      } catch (e) { lastErr = e; }
+    const one = async (base, ms) => {
+      const data = await fetchJson(base + path, ms);
+      if (data?.error) throw new ApiError(data.message || data.error, 'piped');
+      return { base, data };
+    };
+    let res = null;
+    if (this.good) { try { res = await one(this.good, 4000); } catch { /* fall through to the race */ } }
+    if (!res) {
+      try { res = await Promise.any(this.instances.filter((b) => b !== this.good).map((b) => one(b, 8000))); }
+      catch { throw new ApiError('No-key mode could not reach any Piped server. Add a free YouTube API key in Settings for reliable feeds.', 'pipedDown'); }
     }
-    throw new ApiError('No-key mode could not reach any Piped server. Add a free YouTube API key in Settings for reliable feeds.', 'pipedDown');
+    this.good = res.base;
+    cache.set(cacheKey, res.data, ttl);
+    return res.data;
   }
 
   async resolveChannels(refs) {
