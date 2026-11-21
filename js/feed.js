@@ -1,19 +1,43 @@
 // Feed engine: merges many sources (channel uploads, searches) into one
 // de-duplicated, round-robin, infinitely pageable stream.
-import { provider, isDevContent, hasKey } from './api.js';
+import { provider, isDevContent, hasKey, thumb } from './api.js';
 import { CHANNELS } from './catalog.js';
 import { follows, settings } from './store.js';
 
-// ── Channel registry: catalog + custom − hidden, resolved once per provider
+// ── Daily snapshot (data/snapshot.json, built by a GitHub Action): resolved
+// channels + latest uploads, so first paint needs zero API calls.
+let snapP = null;
+export function loadSnapshot() {
+  return snapP ||= fetch('data/snapshot.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+}
+const SHORT_MAX = 180;
+function snapshotVideos(snap, channelId) {
+  return (snap?.videos?.[channelId] || []).map((v) => ({
+    ...v, description: '', isShort: v.duration > 0 && v.duration <= SHORT_MAX, thumb: thumb(v.id),
+  }));
+}
+
+// ── Channel registry: catalog + custom − hidden. Snapshot first, API only for the rest.
 let registry = null, registrySig = '';
 export async function channels() {
   const p = provider();
+  const snap = await loadSnapshot();
   const custom = follows.custom();
-  const sig = p.name + ':' + settings.get().apiKey + ':' + custom.map((c) => c.key).join(',');
+  const sig = p.name + ':' + settings.get().apiKey + ':' + custom.map((c) => c.key).join(',') + ':' + (snap?.generatedAt || '');
   if (registry && registrySig === sig) return registry;
   const refs = [...CHANNELS, ...custom.map((c) => ({ ...c, custom: true }))];
-  const resolved = await p.resolveChannels(refs);
-  registry = refs.filter((r) => resolved.has(r.key)).map((r) => ({ ...r, ...resolved.get(r.key), name: r.name || resolved.get(r.key).title }));
+  const fromSnap = new Map((snap?.channels || []).map((c) => [c.key, c]));
+  const missing = refs.filter((r) => !fromSnap.has(r.key));
+  let resolved = new Map();
+  if (missing.length) {
+    try { resolved = await p.resolveChannels(missing); } catch (e) { if (!fromSnap.size) throw e; }
+  }
+  registry = refs.map((r) => {
+    const s = fromSnap.get(r.key);
+    if (s) return { ...r, channelId: s.channelId, thumb: s.thumb, uploads: s.uploads, name: r.name || s.name };
+    const x = resolved.get(r.key);
+    return x ? { ...r, ...x, name: r.name || x.title } : null;
+  }).filter(Boolean);
   registrySig = sig;
   return registry;
 }
@@ -31,8 +55,13 @@ export async function curatedIds() {
 
 // ── Sources
 class ChannelSource {
-  constructor(ch) { this.ch = ch; this.token = undefined; this.done = false; this.buf = []; this.label = ch.name; }
+  constructor(ch) { this.ch = ch; this.token = undefined; this.done = false; this.buf = []; this.label = ch.name; this.snapUsed = false; }
   async fetch() {
+    if (!this.snapUsed) {             // instant: serve the daily snapshot first
+      this.snapUsed = true;
+      const list = snapshotVideos(await loadSnapshot(), this.ch.channelId);
+      if (list.length) return list;
+    }
     const { items, next } = await provider().channelPage(this.ch, this.token);
     this.token = next; if (!next) this.done = true;
     return items;

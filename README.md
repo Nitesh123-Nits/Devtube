@@ -27,6 +27,11 @@ Playback always goes through the official `youtube-nocookie.com` embed.
 
 **Strict mode** lets curated channels through as they are. Any other result must match developer keywords, must not match the blocklist (gaming, pranks, music…), and must be in YouTube category Education, Science & Tech or People & Blogs. You can change all of this in `js/catalog.js`.
 
+## Daily snapshot (instant loading)
+`.github/workflows/snapshot.yml` runs every day (and on demand from the Actions tab). It runs `scripts/build-snapshot.mjs`, which writes `data/snapshot.json`: every creator's channel ID plus their latest 50 uploads. The app shows this snapshot first, so screens appear instantly with zero API calls. Your device's key is then only used when you scroll deep, search, or open discovery topics. This costs about 170 quota units a day.
+
+Setup: create a key restricted to **YouTube Data API v3** only, with **no** website restriction (Actions servers send no referrer). Add it under repo **Settings → Secrets and variables → Actions → New repository secret**, named `YT_API_KEY`.
+
 ## Get a free API key
 1. Go to Google Cloud Console, open **YouTube Data API v3** and click **Enable**.
 2. Go to **Credentials → Create credentials → API key**.
