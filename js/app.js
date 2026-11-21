@@ -1,0 +1,584 @@
+// DevTube — app shell, router and views.
+import { TOPICS, PODCAST_SHELVES, REEL_QUERIES } from './catalog.js';
+import { settings, saved, liked, history, progress, notes, stats, follows, searches, cache, exportData, importData, onChange } from './store.js';
+import { provider, hasKey, thumb } from './api.js';
+import { Feed, channelSource, activeChannels, channels, invalidateChannels, topicFeed, homeFeed, reelsFeed, podcastFeed, searchFeed } from './feed.js';
+import { openPlayer, closePlayer, createPlayer } from './player.js';
+import { h, esc, icon, videoCard, skeletons, infinite, toast, fmtTime, fmtMinutes, timeAgo } from './ui.js';
+
+const main = document.getElementById('main');
+let teardown = [];            // cleanup fns for the current view
+let viewToken = 0;            // guards async work from stale views
+const topicById = Object.fromEntries(TOPICS.map((t) => [t.id, t]));
+
+// ───────────────────────────── routing
+const routes = [
+  [/^\/home$/, viewHome],
+  [/^\/explore$/, viewExplore],
+  [/^\/topic\/([\w-]+)$/, viewTopic],
+  [/^\/reels$/, viewReels],
+  [/^\/podcasts$/, viewPodcasts],
+  [/^\/channels$/, viewChannels],
+  [/^\/channel\/(.+)$/, viewChannel],
+  [/^\/search$/, viewSearch],
+  [/^\/library$/, viewLibrary],
+  [/^\/settings$/, viewSettings],
+];
+
+function parseHash() {
+  const raw = (location.hash || '#/home').slice(1);
+  const [path, qs = ''] = raw.split('?');
+  const params = new URLSearchParams(qs); params.delete('v');
+  return { path: path || '/home', params };
+}
+
+let lastKey = '';
+function route() {
+  const { path, params } = parseHash();
+  const key = path + '?' + params;
+  if (key === lastKey && main.childElementCount) return;  // only the ?v= player param changed
+  lastKey = key;
+  closePlayer({ nav: true });
+  teardown.forEach((fn) => { try { fn(); } catch {} }); teardown = [];
+  const token = ++viewToken;
+  main.innerHTML = '';
+  main.scrollTop = 0; window.scrollTo(0, 0);
+  document.body.dataset.view = path.split('/')[1];
+  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', path.startsWith('/' + a.dataset.nav)
+    || (a.dataset.nav === 'explore' && path.startsWith('/topic'))));
+  for (const [re, fn] of routes) {
+    const m = re.exec(path);
+    if (m) return fn({ token, params, args: m.slice(1).map(decodeURIComponent) });
+  }
+  location.hash = '#/home';
+}
+const alive = (token) => token === viewToken;
+
+// ───────────────────────────── shared pieces
+function noKeyBanner() {
+  if (hasKey()) return '';
+  return `<div class="banner">
+    <div><b>No-key mode.</b> Feeds come from open Piped servers and can be slow or down.
+    Add a free YouTube Data API key for fast, unlimited feeds, search and reels.</div>
+    <a class="btn-accent" href="#/settings">Add key</a></div>`;
+}
+
+function errorBox(err) {
+  const quota = err?.reason === 'quotaExceeded';
+  const bad = err?.reason === 'keyInvalid' || err?.reason === 'badRequest' && /key/i.test(err.message);
+  return `<div class="empty">
+    <div class="empty-ic">${icon('x')}</div>
+    <h3>${quota ? 'Daily YouTube quota used up' : bad ? 'API key rejected' : 'Couldn’t load content'}</h3>
+    <p class="dim">${quota ? 'Cached feeds still work. Quota resets at midnight Pacific time.' : esc(err?.message || 'Network error')}</p>
+    <a class="btn-ghost" href="#/settings">Open settings</a></div>`;
+}
+
+// Mounts an infinitely-scrolling grid fed by a Feed.
+function mountGrid(container, feedPromise, { token, wide = false, emptyText = 'Nothing here yet.' } = {}) {
+  container.classList.add('grid'); if (wide) container.classList.add('grid-wide');
+  container.innerHTML = skeletons(wide ? 6 : 12);
+  container._videos = [];
+  const sentinel = h('<div class="sentinel"><span class="spinner"></span></div>');
+  container.after(sentinel);
+  let feed, first = true;
+  const load = async () => {
+    try { feed = feed || await feedPromise; } catch (e) { container.innerHTML = errorBox(e); return false; }
+    if (!alive(token)) return false;
+    const items = await feed.next();
+    if (!alive(token)) return false;
+    if (first) { container.innerHTML = ''; first = false; }
+    container._videos.push(...items);
+    container.insertAdjacentHTML('beforeend', items.map((v) => videoCard(v, { wide })).join(''));
+    if (!container._videos.length && feed.exhausted) {
+      container.innerHTML = feed.errors.length ? errorBox(feed.errors[0]) : `<div class="empty"><p class="dim">${emptyText}</p></div>`;
+      return false;
+    }
+    if (feed.exhausted) { sentinel.innerHTML = '<span class="mono dim small">// end of feed</span>'; return false; }
+    return true;
+  };
+  teardown.push(infinite(sentinel, load));
+  teardown.push(() => sentinel.remove());
+}
+
+function row(title, videos, { href, wide } = {}) {
+  if (!videos.length) return null;
+  const el = h(`<section class="row">
+    <div class="row-h"><h2>${title}</h2>${href ? `<a class="mono small" href="${href}">see all →</a>` : ''}</div>
+    <div class="scroller"></div></section>`);
+  const sc = el.querySelector('.scroller');
+  sc._videos = videos;
+  sc.innerHTML = videos.map((v) => videoCard(v, { wide })).join('');
+  return el;
+}
+
+function continueWatching() {
+  const p = progress.all();
+  return history.all().filter((v) => { const x = p[v.id]; return x && x.d && x.t / x.d > 0.03 && x.t / x.d < 0.95; }).slice(0, 15);
+}
+
+// Global click → play (any [data-vid] inside a container that has _videos)
+document.addEventListener('click', (e) => {
+  const card = e.target.closest('[data-vid]');
+  if (!card || card.closest('.reels')) return;
+  const box = card.closest('.grid, .scroller');
+  const list = box?._videos || [];
+  const v = list.find((x) => x.id === card.dataset.vid);
+  if (v) { e.preventDefault(); openPlayer(v, list.slice(list.indexOf(v) + 1).concat(list.slice(0, list.indexOf(v)))); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.matches?.('[data-vid]')) e.target.click();
+});
+
+// ───────────────────────────── views
+function viewHome({ token }) {
+  const s = settings.get();
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  main.append(h(`<section class="hero">
+    <div>
+      <p class="mono dim small">${greet}, engineer</p>
+      <h1>Learn something <span class="accent">deep</span> today.</h1>
+    </div>
+    <div class="stats">
+      <div><b>${fmtMinutes(stats.today())}</b><span class="mono dim">today</span></div>
+      <div><b>${icon('flame')} ${stats.streak()}</b><span class="mono dim">day streak</span></div>
+      <div><b>${fmtMinutes(stats.week())}</b><span class="mono dim">this week</span></div>
+    </div></section>`));
+  if (!hasKey()) main.append(h(noKeyBanner()));
+  main.append(h(`<nav class="chips" aria-label="Topics">
+    ${s.interests.map((id) => topicById[id]).filter(Boolean).map((t) => `<a class="chip" href="#/topic/${t.id}" style="--c:${t.color}"><span>${t.icon}</span>${t.name}</a>`).join('')}
+    <a class="chip ghost" href="#/explore">all topics →</a></nav>`));
+  const cw = row('Continue watching', continueWatching());
+  if (cw) main.append(cw);
+  const reelsTeaser = h(`<a class="reel-teaser" href="#/reels">
+      <span class="rt-ic">${icon('reels')}</span>
+      <span><b>Dev Reels</b><small class="dim">Quick concepts in under 3 minutes — swipe to learn</small></span>
+      <span class="mono accent">open →</span></a>`);
+  main.append(reelsTeaser);
+  main.append(h(`<div class="row-h"><h2>Fresh from your creators</h2><span class="mono dim small">${s.interests.length} interests</span></div>`));
+  const grid = h('<div></div>'); main.append(grid);
+  mountGrid(grid, homeFeed(), { token, emptyText: 'Pick some interests in Settings to fill your feed.' });
+}
+
+async function viewExplore({ token }) {
+  const s = settings.get();
+  main.append(h(`<header class="page-h"><h1>Explore</h1><p class="dim">Every topic is curated for software engineers — nothing else gets in.</p></header>`));
+  const grid = h(`<div class="topic-grid">${TOPICS.map((t) => `
+    <a class="topic" href="#/topic/${t.id}" style="--c:${t.color}">
+      <span class="t-ic">${t.icon}</span>
+      <b>${t.name}</b>
+      <span class="mono dim small" data-count="${t.id}">…</span>
+      ${s.interests.includes(t.id) ? '<span class="pin mono">following</span>' : ''}
+    </a>`).join('')}</div>`);
+  main.append(grid);
+  main.append(h(`<a class="link-card" href="#/channels">${icon('channels')}<span><b>Curated creators</b><small class="dim">Hide channels or add your own favourites</small></span><span class="mono accent">→</span></a>`));
+  try {
+    const all = await activeChannels();
+    if (!alive(token)) return;
+    TOPICS.forEach((t) => {
+      const n = all.filter((c) => c.topics.includes(t.id)).length;
+      const el = grid.querySelector(`[data-count="${t.id}"]`); if (el) el.textContent = `${n} creators`;
+    });
+  } catch { grid.querySelectorAll('[data-count]').forEach((el) => { el.textContent = ''; }); }
+}
+
+async function viewTopic({ token, args: [id], params }) {
+  const t = topicById[id]; if (!t) return (location.hash = '#/explore');
+  const mode = params.get('m') === 'shorts' ? 'shorts' : 'videos';
+  main.append(h(`<header class="page-h topic-h" style="--c:${t.color}">
+    <a class="icon-btn" href="#/explore" aria-label="Back">${icon('back')}</a>
+    <div><p class="mono dim small">topic</p><h1>${t.icon} ${t.name}</h1></div></header>`));
+  main.append(h(`<div class="tabs">
+    <a class="${mode === 'videos' ? 'on' : ''}" href="#/topic/${id}">Videos</a>
+    <a class="${mode === 'shorts' ? 'on' : ''}" href="#/topic/${id}?m=shorts">Shorts</a></div>`));
+  const avatars = h('<div class="avatars"></div>'); main.append(avatars);
+  const grid = h('<div></div>'); main.append(grid);
+  mountGrid(grid, topicFeed(t, { mode }), { token });
+  try {
+    const chs = await activeChannels({ topics: [id] });
+    if (!alive(token)) return;
+    avatars.innerHTML = chs.map((c) => `<a href="#/channel/${encodeURIComponent(c.channelId)}" class="av" title="${esc(c.name)}">
+      ${c.thumb ? `<img loading="lazy" src="${c.thumb}" alt="">` : `<span>${esc(c.name[0])}</span>`}<small>${esc(c.name)}</small></a>`).join('');
+  } catch {}
+}
+
+// ── Reels: vertical snap feed, only the visible reel holds a live player
+function viewReels({ token }) {
+  const wrap = h(`<div class="reels" tabindex="0">
+    <div class="reels-top"><span class="mono">dev<span class="accent">/</span>reels</span>
+    <button class="icon-btn" data-mute aria-label="Toggle sound">${icon('sound')}</button></div></div>`);
+  main.append(wrap);
+  if (!hasKey()) wrap.append(h(`<div class="reel-note mono small">no-key mode · add an API key for many more reels</div>`));
+  let feed, items = [], loading = false, muted = false, current = null;
+
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((en) => { if (en.isIntersecting && en.intersectionRatio > 0.6) activate(en.target); });
+  }, { root: wrap, threshold: [0.6] });
+  teardown.push(() => io.disconnect());
+
+  function reelEl(v) {
+    const el = h(`<section class="reel" data-rid="${v.id}">
+      <div class="reel-media"><img src="${thumb(v.id, 'hqdefault')}" alt="" class="reel-poster"><div class="reel-player"></div>
+      <div class="reel-info">
+        <a class="mono small" href="#/channel/${encodeURIComponent(v.channelId)}">@${esc(v.channelTitle || '')}</a>
+        <p>${esc(v.title)}</p>
+      </div>
+      <div class="reel-actions">
+        <button data-r="like" class="${liked.has(v.id) ? 'on' : ''}" aria-label="Like">${icon('heart')}<small>Like</small></button>
+        <button data-r="save" class="${saved.has(v.id) ? 'on' : ''}" aria-label="Save">${icon('bookmark')}<small>Save</small></button>
+        <button data-r="share" aria-label="Share">${icon('share')}<small>Share</small></button>
+      </div></div></section>`);
+    el._video = v;
+    return el;
+  }
+
+  async function activate(el) {
+    if (current === el) return;
+    if (current) unmount(current);
+    current = el;
+    const v = el._video;
+    history.push(v);
+    const holder = el.querySelector('.reel-player');
+    holder.innerHTML = '<div></div>';
+    const p = await createPlayer(holder.firstChild, v.id, { loop: true, controls: 0,
+      onReady: (pl) => { try { muted ? pl.mute() : pl.unMute(); pl.playVideo(); } catch {} },
+      onState: (st) => { if (st === 1) el.classList.add('playing'); } });
+    if (current !== el) { try { p?.destroy(); } catch {} return; }
+    el._player = p;
+    const idx = items.indexOf(v);
+    if (idx > items.length - 4) loadMore();
+  }
+  function unmount(el) {
+    try { el._player?.destroy(); } catch {}
+    el._player = null; el.classList.remove('playing');
+    el.querySelector('.reel-player').innerHTML = '';
+  }
+
+  async function loadMore() {
+    if (loading || feed?.exhausted) return;
+    loading = true;
+    try {
+      feed = feed || await reelsFeed(REEL_QUERIES);
+      const batch = await feed.next();
+      if (!alive(token)) return;
+      batch.forEach((v) => { items.push(v); const el = reelEl(v); wrap.append(el); io.observe(el); });
+      if (!items.length) wrap.append(h(feed.errors.length ? errorBox(feed.errors[0]) : '<div class="empty"><p class="dim">No reels found yet.</p></div>'));
+    } catch (e) { if (!items.length) wrap.append(h(errorBox(e))); }
+    finally { loading = false; }
+  }
+
+  wrap.addEventListener('click', async (e) => {
+    const b = e.target.closest('button'); if (!b) {
+      // tap on media toggles play/pause
+      const reel = e.target.closest('.reel');
+      if (reel?._player && e.target.closest('.reel-media')) {
+        try { reel._player.getPlayerState() === 1 ? reel._player.pauseVideo() : reel._player.playVideo(); } catch {}
+      }
+      return;
+    }
+    if (b.hasAttribute('data-mute')) {
+      muted = !muted; b.innerHTML = icon(muted ? 'mute' : 'sound');
+      try { muted ? current?._player?.mute() : current?._player?.unMute(); } catch {}
+      return;
+    }
+    const v = b.closest('.reel')?._video; if (!v) return;
+    if (b.dataset.r === 'like') b.classList.toggle('on', liked.toggle(v));
+    if (b.dataset.r === 'save') { const on = saved.toggle(v); b.classList.toggle('on', on); toast(on ? 'Saved' : 'Removed'); }
+    if (b.dataset.r === 'share') {
+      const url = `https://youtube.com/shorts/${v.id}`;
+      try { navigator.share ? await navigator.share({ title: v.title, url }) : (await navigator.clipboard.writeText(url), toast('Link copied')); } catch {}
+    }
+  });
+  const onKey = (e) => {
+    if (!['ArrowDown', 'ArrowUp', 'j', 'k'].includes(e.key)) return;
+    e.preventDefault();
+    const dir = e.key === 'ArrowDown' || e.key === 'j' ? 1 : -1;
+    wrap.scrollBy({ top: dir * wrap.clientHeight, behavior: 'smooth' });
+  };
+  document.addEventListener('keydown', onKey);
+  teardown.push(() => { document.removeEventListener('keydown', onKey); if (current) unmount(current); });
+  loadMore();
+}
+
+function viewPodcasts({ token, params }) {
+  const shelfId = params.get('s') || '';
+  const shelf = PODCAST_SHELVES.find((x) => x.id === shelfId);
+  main.append(h(`<header class="page-h"><h1>${icon('podcast')} Podcasts</h1>
+    <p class="dim">Long-form conversations on Java, architecture, DevOps and AI — episodes 20 min+.</p></header>`));
+  if (!hasKey()) main.append(h(noKeyBanner()));
+  main.append(h(`<nav class="chips">
+    <a class="chip ${!shelf ? 'on' : ''}" href="#/podcasts">🎙️ Podcast channels</a>
+    ${PODCAST_SHELVES.map((x) => `<a class="chip ${shelf?.id === x.id ? 'on' : ''}" href="#/podcasts?s=${x.id}">${x.name}</a>`).join('')}</nav>`));
+  if (shelf && !hasKey()) main.append(h('<p class="mono dim small pad">Shelves use search — best with an API key.</p>'));
+  const grid = h('<div></div>'); main.append(grid);
+  mountGrid(grid, podcastFeed(shelf), { token, wide: true, emptyText: 'No episodes found.' });
+}
+
+async function viewChannels({ token }) {
+  main.append(h(`<header class="page-h"><h1>Creators</h1><p class="dim">The whitelist DevTube pulls from. Hide any you don't want; add your own.</p></header>`));
+  const form = h(`<form class="add-ch">
+    <input name="ref" placeholder="${hasKey() ? '@handle or UC… channel id' : 'UC… channel id (handles need an API key)'}" required>
+    <select name="topic">${TOPICS.map((t) => `<option value="${t.id}">${t.name}</option>`).join('')}</select>
+    <button class="btn-accent">${icon('plus')} Add</button></form>`);
+  main.append(form);
+  const list = h(`<div class="ch-list">${skeletons(4)}</div>`); main.append(list);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const ref = form.ref.value.trim();
+    const isId = /^UC[\w-]{22}$/.test(ref);
+    if (!isId && !hasKey()) return toast('Without an API key, use the UC… channel id');
+    const handle = isId ? undefined : (ref.startsWith('@') ? ref : '@' + ref);
+    const key = 'custom-' + (isId ? ref : handle.slice(1)).toLowerCase();
+    try {
+      const res = await provider().resolveChannels([{ key, id: isId ? ref : undefined, handle }]);
+      if (!res.has(key)) return toast('Channel not found');
+      follows.addCustom({ key, id: res.get(key).channelId, handle, name: res.get(key).title || ref, topics: [form.topic.value] });
+      invalidateChannels(); toast('Added ' + (res.get(key).title || ref)); render();
+      form.reset();
+    } catch (err) { toast(err.message); }
+  });
+  async function render() {
+    try {
+      const all = await channels();
+      if (!alive(token)) return;
+      const hidden = new Set(follows.hidden());
+      list.innerHTML = all.map((c) => `
+        <div class="ch ${hidden.has(c.key) ? 'off' : ''}">
+          <a href="#/channel/${encodeURIComponent(c.channelId)}" class="ch-main">
+            ${c.thumb ? `<img loading="lazy" src="${c.thumb}" alt="">` : `<span class="ph">${esc(c.name[0])}</span>`}
+            <span><b>${esc(c.name)}</b><small class="mono dim">${(c.kind === 'podcast' ? ['podcast'] : []).concat(c.topics.map((t) => topicById[t]?.name.split(' ')[0])).join(' · ')}</small></span></a>
+          <button class="icon-btn" data-hide="${c.key}" aria-label="${hidden.has(c.key) ? 'Show' : 'Hide'}">${icon(hidden.has(c.key) ? 'eyeoff' : 'eye')}</button>
+          ${c.custom ? `<button class="icon-btn" data-rm="${c.key}" aria-label="Remove">${icon('x')}</button>` : ''}
+        </div>`).join('') || '<div class="empty"><p class="dim">No channels could be resolved. Check your connection or API key.</p></div>';
+    } catch (e) { list.innerHTML = errorBox(e); }
+  }
+  list.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.hide) { follows.toggleHidden(b.dataset.hide); render(); }
+    if (b.dataset.rm) { follows.removeCustom(b.dataset.rm); invalidateChannels(); render(); }
+  });
+  render();
+}
+
+async function viewChannel({ token, args: [channelId], params }) {
+  const mode = params.get('m') === 'shorts' ? 'shorts' : 'videos';
+  let ch = null;
+  try { ch = (await channels()).find((c) => c.channelId === channelId); } catch {}
+  if (!alive(token)) return;
+  const fromHistory = history.all().find((v) => v.channelId === channelId);
+  ch = ch || { key: channelId, channelId, uploads: 'UU' + channelId.slice(2), name: fromHistory?.channelTitle || 'Channel', topics: [] };
+  main.append(h(`<header class="page-h ch-h">
+    <a class="icon-btn" href="javascript:history.back()" aria-label="Back">${icon('back')}</a>
+    ${ch.thumb ? `<img src="${ch.thumb}" alt="">` : `<span class="ph big">${esc(ch.name[0])}</span>`}
+    <div><h1>${esc(ch.name)}</h1><p class="mono dim small">${ch.topics.map((t) => topicById[t]?.name).filter(Boolean).join(' · ') || 'creator'}</p></div>
+    <a class="btn-ghost" target="_blank" rel="noopener" href="https://www.youtube.com/channel/${channelId}">${icon('external')}</a></header>`));
+  main.append(h(`<div class="tabs">
+    <a class="${mode === 'videos' ? 'on' : ''}" href="#/channel/${encodeURIComponent(channelId)}">Videos</a>
+    <a class="${mode === 'shorts' ? 'on' : ''}" href="#/channel/${encodeURIComponent(channelId)}?m=shorts">Shorts</a></div>`));
+  const grid = h('<div></div>'); main.append(grid);
+  mountGrid(grid, Promise.resolve(new Feed([channelSource(ch)], { mode, strict: false })), { token });
+}
+
+function viewSearch({ token, params }) {
+  const q = (params.get('q') || '').trim();
+  const d = params.get('d') || '';
+  main.append(h(`<form class="search-big" role="search">
+    ${icon('search')}<input name="q" value="${esc(q)}" placeholder="Search Spring Boot, Kafka, LLD, Kubernetes…" autocomplete="off" enterkeyhint="search"></form>`));
+  const form = main.querySelector('.search-big');
+  form.addEventListener('submit', (e) => { e.preventDefault(); const v = form.q.value.trim(); if (v) location.hash = `#/search?q=${encodeURIComponent(v)}`; });
+  if (!q) {
+    setTimeout(() => form.q.focus(), 50);
+    const recent = searches.recent();
+    const ideas = ['Spring Boot 3 microservices', 'Kafka exactly-once', 'design rate limiter', 'LLD parking lot', 'Kubernetes operators', 'virtual threads Java 21', 'RAG with Spring AI', 'consistent hashing'];
+    main.append(h(`<section class="pad">
+      ${recent.length ? `<div class="row-h"><h2>Recent</h2><button class="mono small link" data-clear>clear</button></div>
+      <div class="chips wrap">${recent.map((r) => `<a class="chip" href="#/search?q=${encodeURIComponent(r)}">${icon('clock')} ${esc(r)}</a>`).join('')}</div>` : ''}
+      <div class="row-h"><h2>Try</h2></div>
+      <div class="chips wrap">${ideas.map((r) => `<a class="chip" href="#/search?q=${encodeURIComponent(r)}">${esc(r)}</a>`).join('')}</div></section>`));
+    main.querySelector('[data-clear]')?.addEventListener('click', () => { searches.clear(); route(lastKey = ''); });
+    return;
+  }
+  searches.push(q);
+  const base = `#/search?q=${encodeURIComponent(q)}`;
+  main.append(h(`<div class="tabs">
+    ${[['', 'All'], ['medium', '4–20 min'], ['long', 'Deep dives 20m+'], ['short', 'Shorts']].map(([k, n]) => `<a class="${d === k ? 'on' : ''}" href="${base}${k ? '&d=' + k : ''}">${n}</a>`).join('')}</div>`));
+  if (settings.get().strict) main.append(h('<p class="mono dim small pad">strict mode · only developer content is shown</p>'));
+  const grid = h('<div></div>'); main.append(grid);
+  mountGrid(grid, searchFeed(q, d), { token, emptyText: 'No developer videos matched. Try different keywords.' });
+}
+
+function viewLibrary() {
+  main.append(h(`<header class="page-h"><h1>Library</h1></header>`));
+  main.append(h(`<section class="stat-cards">
+    <div><span class="mono dim small">today</span><b>${fmtMinutes(stats.today())}</b></div>
+    <div><span class="mono dim small">streak</span><b>${icon('flame')} ${stats.streak()}d</b></div>
+    <div><span class="mono dim small">7 days</span><b>${fmtMinutes(stats.week())}</b></div>
+    <div><span class="mono dim small">notes</span><b>${Object.values(notes.all()).reduce((n, e) => n + e.items.length, 0)}</b></div></section>`));
+  const sections = [
+    ['Continue watching', continueWatching()],
+    ['Watch later', saved.all()],
+    ['Liked', liked.all()],
+  ];
+  let any = false;
+  sections.forEach(([t, list]) => { const r = row(t, list); if (r) { main.append(r); any = true; } });
+  const allNotes = Object.values(notes.all());
+  if (allNotes.length) {
+    any = true;
+    const box = h(`<section class="row"><div class="row-h"><h2>${icon('note')} Notes</h2></div><div class="notes-all"></div></section>`);
+    const wrap = box.querySelector('.notes-all');
+    wrap.innerHTML = allNotes.sort((a, b) => b.items.at(-1).at - a.items.at(-1).at).map((e) => `
+      <div class="note-card"><div class="nc-h" data-vid="${e.video.id}">
+        <img src="${thumb(e.video.id)}" alt=""><b>${esc(e.video.title)}</b></div>
+        <ul>${e.items.map((n) => `<li><span class="ts mono">${fmtTime(n.t)}</span>${esc(n.text)}</li>`).join('')}</ul></div>`).join('');
+    wrap._videos = allNotes.map((e) => e.video);
+    wrap.classList.add('scroller-less');
+    box.addEventListener('click', (ev) => {
+      const c = ev.target.closest('[data-vid]'); if (!c) return;
+      const v = wrap._videos.find((x) => x.id === c.dataset.vid); if (v) openPlayer(v, []);
+    });
+    main.append(box);
+  }
+  const hist = history.all().slice(0, 60);
+  if (hist.length) {
+    any = true;
+    const r = h(`<section class="row"><div class="row-h"><h2>History</h2><button class="mono small link" data-clear>clear</button></div><div class="grid"></div></section>`);
+    const g = r.querySelector('.grid'); g._videos = hist;
+    g.innerHTML = hist.map((v) => videoCard(v)).join('');
+    r.querySelector('[data-clear]').addEventListener('click', () => { if (confirm('Clear watch history and resume points?')) { history.clear(); lastKey = ''; route(); } });
+    main.append(r);
+  }
+  if (!any) main.append(h(`<div class="empty"><div class="empty-ic">${icon('library')}</div><h3>Your library is empty</h3><p class="dim">Saved videos, notes and history show up here.</p><a class="btn-accent" href="#/home">Start learning</a></div>`));
+}
+
+function viewSettings() {
+  const s = settings.get();
+  main.append(h(`<header class="page-h"><h1>Settings</h1></header>`));
+  const el = h(`<div class="settings">
+    <section class="set">
+      <h2>Content source</h2>
+      <p class="dim small">Current: <b class="mono">${esc(provider().name)}</b></p>
+      <label class="field"><span>YouTube Data API key <em class="dim">(free · stored only on this device)</em></span>
+        <div class="key-row"><input name="apiKey" type="password" value="${esc(s.apiKey)}" placeholder="AIza…" autocomplete="off" spellcheck="false">
+        <button class="btn-ghost" data-act="toggle-key" type="button">${icon('eye')}</button>
+        <button class="btn-accent" data-act="save-key" type="button">Save & test</button></div></label>
+      <details class="howto"><summary class="mono small">How to get a free key (2 minutes)</summary>
+        <ol class="small">
+          <li>Open <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud Console → YouTube Data API v3</a> and click <b>Enable</b> (create a project if asked).</li>
+          <li>Go to <b>APIs & Services → Credentials → Create credentials → API key</b>.</li>
+          <li>Recommended: restrict it to <b>Websites</b> = your GitHub Pages URL (e.g. <span class="mono">https://nitesh123-nits.github.io/*</span>) and to the YouTube Data API.</li>
+          <li>Paste it above. The free quota (10,000 units/day) covers normal daily use; DevTube caches responses to stretch it.</li>
+        </ol></details>
+      <label class="field"><span>Custom Piped API server <em class="dim">(no-key mode, optional)</em></span>
+        <input name="piped" value="${esc(s.pipedInstance)}" placeholder="https://pipedapi.example.com"></label>
+    </section>
+    <section class="set">
+      <h2>Your field</h2><p class="dim small">Home feed and reels only show these topics.</p>
+      <div class="chips wrap">${TOPICS.map((t) => `<button type="button" class="chip ${s.interests.includes(t.id) ? 'on' : ''}" data-int="${t.id}" style="--c:${t.color}">${t.icon} ${t.name}</button>`).join('')}</div>
+    </section>
+    <section class="set">
+      <h2>Filters</h2>
+      <label class="toggle"><input type="checkbox" name="strict" ${s.strict ? 'checked' : ''}><span></span><div><b>Strict developer-only mode</b><small class="dim">Anything not from a curated creator must look like software content.</small></div></label>
+      <label class="toggle"><input type="checkbox" name="discovery" ${s.discovery ? 'checked' : ''}><span></span><div><b>Discover beyond curated creators</b><small class="dim">Topic pages and reels also search YouTube (uses more API quota).</small></div></label>
+    </section>
+    <section class="set">
+      <h2>Data</h2>
+      <div class="btn-row">
+        <button class="btn-ghost" data-act="export" type="button">Export backup</button>
+        <label class="btn-ghost">Import backup<input type="file" accept="application/json" hidden data-act="import"></label>
+        <button class="btn-ghost" data-act="cache" type="button">Clear content cache</button>
+      </div>
+      <p class="dim small">Notes, history, saved videos and settings live in this browser only. Export to move them to another device.</p>
+    </section>
+    <p class="mono dim small center">DevTube · developer content only · v1.0</p></div>`);
+  main.append(el);
+
+  el.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-act], [data-int]'); if (!b) return;
+    if (b.dataset.int) {
+      const cur = new Set(settings.get().interests);
+      cur.has(b.dataset.int) ? cur.delete(b.dataset.int) : cur.add(b.dataset.int);
+      if (!cur.size) return toast('Keep at least one topic');
+      settings.set({ interests: TOPICS.map((t) => t.id).filter((id) => cur.has(id)) });
+      b.classList.toggle('on');
+    }
+    if (b.dataset.act === 'toggle-key') { const i = el.querySelector('[name=apiKey]'); i.type = i.type === 'password' ? 'text' : 'password'; }
+    if (b.dataset.act === 'save-key') {
+      const key = el.querySelector('[name=apiKey]').value.trim();
+      settings.set({ apiKey: key }); invalidateChannels();
+      if (!key) { toast('Key removed — using no-key mode'); return refresh(); }
+      b.disabled = true; b.textContent = 'Testing…';
+      try {
+        const res = await provider().resolveChannels([{ key: 't', id: 'UCZgt6AzoyjslHTC9dz0UoTw' }]);
+        toast(res.size ? 'Key works ✓' : 'Key saved, but test returned nothing');
+      } catch (err) { toast('Key error: ' + err.message); }
+      refresh();
+    }
+    if (b.dataset.act === 'export') {
+      const blob = new Blob([JSON.stringify(exportData(), null, 2)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+      a.download = `devtube-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+    if (b.dataset.act === 'cache') { cache.purge(); invalidateChannels(); toast('Cache cleared'); }
+  });
+  el.addEventListener('change', async (e) => {
+    const t = e.target;
+    if (t.name === 'strict' || t.name === 'discovery') settings.set({ [t.name]: t.checked });
+    if (t.name === 'piped') { settings.set({ pipedInstance: t.value.trim() }); invalidateChannels(); toast('Saved'); }
+    if (t.dataset.act === 'import' && t.files[0]) {
+      try { importData(JSON.parse(await t.files[0].text())); invalidateChannels(); toast('Backup restored'); refresh(); }
+      catch (err) { toast(err.message); }
+    }
+  });
+  function refresh() { lastKey = ''; route(); }
+}
+
+// ───────────────────────────── onboarding
+function onboarding() {
+  if (settings.get().onboarded) return;
+  const picked = new Set(settings.get().interests);
+  const el = h(`<div class="modal" role="dialog" aria-label="Welcome">
+    <div class="modal-card">
+      <div class="logo big"><span class="lg-mark">&lt;/&gt;</span> DevTube</div>
+      <p class="dim">A distraction-free tube for software engineers. Only Java, backend, system design, DevOps, cloud, AI and podcasts — nothing else.</p>
+      <h3 class="mono small">pick your field</h3>
+      <div class="chips wrap">${TOPICS.map((t) => `<button class="chip ${picked.has(t.id) ? 'on' : ''}" data-int="${t.id}" style="--c:${t.color}">${t.icon} ${t.name}</button>`).join('')}</div>
+      <button class="btn-accent block" data-go>Start learning →</button>
+      <p class="dim small center">Tip: add a free YouTube API key in Settings for unlimited feeds.</p>
+    </div></div>`);
+  document.body.append(el);
+  el.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-int]');
+    if (c) { picked.has(c.dataset.int) ? picked.delete(c.dataset.int) : picked.add(c.dataset.int); c.classList.toggle('on'); }
+    if (e.target.closest('[data-go]')) {
+      if (!picked.size) return toast('Pick at least one topic');
+      settings.set({ onboarded: true, interests: TOPICS.map((t) => t.id).filter((id) => picked.has(id)) });
+      el.remove(); lastKey = ''; route();
+    }
+  });
+}
+
+// ───────────────────────────── boot
+document.getElementById('top-search')?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = e.target.q.value.trim();
+  if (q) location.hash = `#/search?q=${encodeURIComponent(q)}`;
+});
+window.addEventListener('hashchange', route);
+onChange((what) => { if (what === 'import') invalidateChannels(); });
+
+if (location.hash.includes('v=')) window.history.replaceState(null, '', location.hash.replace(/[?&]v=[^&]+/, ''));
+route();
+onboarding();
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
+// install prompt
+let deferred;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault(); deferred = e;
+  const btn = document.getElementById('install-btn');
+  if (btn) { btn.hidden = false; btn.onclick = async () => { btn.hidden = true; deferred.prompt(); deferred = null; }; }
+});

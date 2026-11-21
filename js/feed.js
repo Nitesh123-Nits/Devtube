@@ -1,0 +1,144 @@
+// Feed engine: merges many sources (channel uploads, searches) into one
+// de-duplicated, round-robin, infinitely pageable stream.
+import { provider, isDevContent, hasKey } from './api.js';
+import { CHANNELS } from './catalog.js';
+import { follows, settings } from './store.js';
+
+// ── Channel registry: catalog + custom − hidden, resolved once per provider
+let registry = null, registrySig = '';
+export async function channels() {
+  const p = provider();
+  const custom = follows.custom();
+  const sig = p.name + ':' + settings.get().apiKey + ':' + custom.map((c) => c.key).join(',');
+  if (registry && registrySig === sig) return registry;
+  const refs = [...CHANNELS, ...custom.map((c) => ({ ...c, custom: true }))];
+  const resolved = await p.resolveChannels(refs);
+  registry = refs.filter((r) => resolved.has(r.key)).map((r) => ({ ...r, ...resolved.get(r.key), name: r.name || resolved.get(r.key).title }));
+  registrySig = sig;
+  return registry;
+}
+export const invalidateChannels = () => { registry = null; };
+
+export async function activeChannels({ topics, kind } = {}) {
+  const hidden = new Set(follows.hidden());
+  return (await channels()).filter((c) => !hidden.has(c.key)
+    && (kind ? (c.kind || 'video') === kind : true)
+    && (!topics || c.custom || c.topics.some((t) => topics.includes(t))));
+}
+export async function curatedIds() {
+  return new Set((await channels()).map((c) => c.channelId));
+}
+
+// ── Sources
+class ChannelSource {
+  constructor(ch) { this.ch = ch; this.token = undefined; this.done = false; this.buf = []; this.label = ch.name; }
+  async fetch() {
+    const { items, next } = await provider().channelPage(this.ch, this.token);
+    this.token = next; if (!next) this.done = true;
+    return items;
+  }
+}
+class SearchSource {
+  constructor(query, opts = {}) { this.query = query; this.opts = opts; this.token = undefined; this.done = false; this.buf = []; this.label = query; }
+  async fetch() {
+    const { items, next } = await provider().search(this.query, { ...this.opts, token: this.token });
+    this.token = next; if (!next) this.done = true;
+    return items;
+  }
+}
+export const channelSource = (ch) => new ChannelSource(ch);
+export const searchSource = (q, opts) => new SearchSource(q, opts);
+
+// mode: 'videos' (no shorts) | 'shorts' | 'all' | 'long' (podcast-length ≥ 20 min)
+export class Feed {
+  constructor(sources, { mode = 'videos', pageSize = 24, strict = true } = {}) {
+    this.sources = sources; this.mode = mode; this.pageSize = pageSize; this.strict = strict;
+    this.seen = new Set(); this.errors = []; this.rr = 0; this.fc = 0; this.curated = null;
+  }
+  get exhausted() { return this.sources.every((s) => s.done && !s.buf.length); }
+
+  accept(v) {
+    if (this.seen.has(v.id)) return false;
+    if (this.mode === 'videos' && v.isShort) return false;
+    if (this.mode === 'shorts' && !v.isShort) return false;
+    if (this.mode === 'long' && v.duration < 20 * 60) return false;
+    if (this.strict && !isDevContent(v, this.curated)) return false;
+    return true;
+  }
+
+  async next() {
+    if (!this.curated) this.curated = await curatedIds().catch(() => new Set());
+    const out = [];
+    for (let round = 0; round < 5 && out.length < this.pageSize && !this.exhausted; round++) {
+      // fetch a rotating window of sources, not all at once (quota + speed)
+      const n = this.sources.length, need = [];
+      for (let i = 0; i < n && need.length < 10; i++) {
+        const s = this.sources[(this.fc + i) % n];
+        if (!s.done && s.buf.length < 3) need.push(s);
+      }
+      this.fc = (this.fc + Math.max(1, need.length)) % Math.max(1, n);
+      await pool(need, 6, async (s) => {
+        try { s.buf.push(...(await s.fetch()).filter((v) => this.accept(v))); }
+        catch (e) { s.done = true; this.errors.push(e); }
+      });
+      // round-robin take for variety across creators
+      let progressed = true;
+      while (out.length < this.pageSize && progressed) {
+        progressed = false;
+        for (let i = 0; i < this.sources.length && out.length < this.pageSize; i++) {
+          const s = this.sources[(this.rr + i) % this.sources.length];
+          const v = s.buf.shift();
+          if (v && !this.seen.has(v.id)) { this.seen.add(v.id); out.push(v); progressed = true; }
+        }
+        this.rr = (this.rr + 1) % Math.max(1, this.sources.length);
+      }
+    }
+    return out;
+  }
+}
+
+async function pool(items, limit, fn) {
+  const queue = [...items];
+  await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, async () => {
+    while (queue.length) await fn(queue.shift());
+  }));
+}
+
+// ── Feed factories used by views
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+export async function topicFeed(topic, { mode = 'videos' } = {}) {
+  const chs = await activeChannels({ topics: [topic.id], kind: 'video' });
+  const sources = chs.map(channelSource);
+  if (hasKey() && settings.get().discovery) topic.queries.forEach((q) => sources.push(searchSource(q, mode === 'shorts' ? { duration: 'short' } : {})));
+  return new Feed(sources, { mode, strict: settings.get().strict });
+}
+
+export async function homeFeed() {
+  const s = settings.get();
+  const chs = await activeChannels({ topics: s.interests, kind: 'video' });
+  return new Feed(shuffle(chs.map(channelSource)), { mode: 'videos', strict: s.strict, pageSize: 24 });
+}
+
+export async function reelsFeed(REEL_QUERIES) {
+  const s = settings.get();
+  const chs = await activeChannels({ topics: s.interests });
+  const sources = shuffle(chs.map(channelSource));
+  if (hasKey() && s.discovery) {
+    s.interests.flatMap((t) => REEL_QUERIES[t] || []).forEach((q) => sources.push(searchSource(q, { duration: 'short' })));
+  }
+  return new Feed(sources, { mode: 'shorts', strict: s.strict, pageSize: 10 });
+}
+
+export async function podcastFeed(shelf) {
+  const s = settings.get();
+  const sources = [];
+  if (!shelf) (await activeChannels({ kind: 'podcast' })).forEach((c) => sources.push(channelSource(c)));
+  else shelf.queries.forEach((q) => sources.push(searchSource(q, { duration: 'long' })));
+  return new Feed(sources, { mode: 'long', strict: s.strict, pageSize: 18 });
+}
+
+export async function searchFeed(q, duration) {
+  const s = settings.get();
+  return new Feed([searchSource(q, duration ? { duration } : {})], { mode: duration === 'short' ? 'shorts' : 'all', strict: s.strict, pageSize: 20 });
+}
