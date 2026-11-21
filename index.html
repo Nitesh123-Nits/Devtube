@@ -25,6 +25,14 @@
   <link rel="preconnect" href="https://i.ytimg.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css">
+  <style>
+    @media (min-width: 861px) {
+      .nav-closed { --side: 0px; }
+      .nav-closed .nav { transform: translateX(-100%); visibility: hidden; }
+      .nav-closed main { padding-left: 28px; }
+      .nav-closed .reels { left: 0; }
+    }
+  </style>
 </head>
 <body>
   <header class="topbar">
@@ -59,6 +67,20 @@
   <main id="main" tabindex="-1"></main>
 
   <noscript><p style="padding:2rem;color:#fff">DevTube needs JavaScript.</p></noscript>
+  <script>
+    // Sidebar toggle lives in the page itself so it works even if an old app.js is cached.
+    (function () {
+      var root = document.documentElement, btn = document.getElementById('menu-btn');
+      function set(open) {
+        root.classList.toggle('nav-closed', !open);
+        btn.setAttribute('aria-expanded', String(open));
+        btn.setAttribute('aria-label', open ? 'Close sidebar' : 'Open sidebar');
+        try { localStorage.setItem('devtube:nav', open ? 'open' : 'closed'); } catch (e) {}
+      }
+      set(!root.classList.contains('nav-closed'));
+      btn.addEventListener('click', function () { set(root.classList.contains('nav-closed')); });
+    })();
+  </script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

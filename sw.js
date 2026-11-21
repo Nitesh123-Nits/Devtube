@@ -1,5 +1,5 @@
 // DevTube service worker: offline app shell + cached thumbnails & fonts.
-const VERSION = 'devtube-v1.3.0';
+const VERSION = 'devtube-v1.4.0';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
   './js/app.js', './js/api.js', './js/feed.js', './js/player.js', './js/store.js', './js/ui.js', './js/catalog.js',
@@ -9,7 +9,7 @@ const RUNTIME = 'devtube-runtime';
 const MAX_RUNTIME = 400;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(
@@ -29,18 +29,22 @@ self.addEventListener('fetch', (e) => {
 
   // App shell: network-first for navigations (fresh deploys), cache fallback offline.
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).then((res) => {
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then((res) => {
       caches.open(VERSION).then((c) => c.put('./index.html', res.clone()));
       return res;
     }).catch(() => caches.match('./index.html')));
     return;
   }
-  // Same-origin static files: stale-while-revalidate.
+  // Same-origin files: network-first so code is never stale; cache only as offline fallback.
   if (url.origin === location.origin) {
     e.respondWith(caches.open(VERSION).then(async (c) => {
-      const hit = await c.match(req);
-      const net = fetch(req).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => hit);
-      return hit || net;
+      try {
+        const res = await fetch(req, { cache: 'no-cache' });
+        if (res.ok) c.put(req, res.clone());
+        return res;
+      } catch {
+        return (await c.match(req)) || Response.error();
+      }
     }));
     return;
   }
