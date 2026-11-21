@@ -590,6 +590,16 @@ document.getElementById('theme-btn')?.addEventListener('click', () => {
   toast(next === 'light' ? 'Light mode' : 'Dark mode');
 });
 
+// closable sidebar (desktop), remembered across visits
+function setNav(open) {
+  document.documentElement.classList.toggle('nav-closed', !open);
+  const b = document.getElementById('menu-btn');
+  if (b) { b.setAttribute('aria-expanded', String(open)); b.setAttribute('aria-label', open ? 'Close sidebar' : 'Open sidebar'); }
+  try { localStorage.setItem('devtube:nav', open ? 'open' : 'closed'); } catch {}
+}
+setNav(!document.documentElement.classList.contains('nav-closed'));
+document.getElementById('menu-btn')?.addEventListener('click', () => setNav(document.documentElement.classList.contains('nav-closed')));
+
 // install prompt
 let deferred;
 window.addEventListener('beforeinstallprompt', (e) => {

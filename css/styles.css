@@ -100,6 +100,14 @@ h1, h2, h3 { font-family: var(--f-head); letter-spacing: -0.02em; margin: 0; }
 .icon-btn.sm { width: 28px; height: 28px; }
 .icon-btn.sm .ic { width: 15px; height: 15px; }
 .only-mobile { display: none; }
+#menu-btn { margin-left: -6px; }
+
+/* ── closable sidebar (desktop) */
+.nav, main, .reels { transition: transform .25s ease, padding-left .25s ease, left .25s ease; }
+@media (min-width: 861px) {
+  .nav-closed { --side: 0px; }
+  .nav-closed .nav { transform: translateX(-100%); visibility: hidden; transition: transform .25s ease, visibility 0s .25s; }
+}
 
 /* ── nav: sidebar on desktop, bottom bar on mobile */
 .nav {
