@@ -37,7 +37,7 @@ Playback always goes through the official `youtube-nocookie.com` embed.
 ```bash
 git init && git add . && git commit -m "DevTube PWA"
 git branch -M main
-git remote add origin https://github.com/Nitesh123-Nits/DevTube.git
+git remote add origin https://github.com/Nitesh123-Nits/Devtube.git
 git push -u origin main
 ```
 Then go to **Settings → Pages → Deploy from branch → main / root**. All paths are relative, so it works from any sub-path.
