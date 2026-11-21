@@ -42,7 +42,7 @@ export const CHANNELS = [
   { key: 'amigoscode',     name: 'Amigoscode',           id: 'UC2KfmYEM4KCuA1ZurravgYw', handle: '@amigoscode',      topics: ['java', 'devops'] },
   { key: 'dan-vega',       name: 'Dan Vega',             id: 'UCc98QQw1D-y38wg6mO3w4MQ', handle: '@DanVega',         topics: ['java', 'ai'] },
   { key: 'devoxx',         name: 'Devoxx',               id: 'UCCBVCTuk6uJrN3iFV_3vurg', handle: '@DevoxxForever',   topics: ['java', 'career', 'micro'] },
-  { key: 'concept-coding', name: 'Concept && Coding',    handle: '@ConceptandCoding',  topics: ['lld', 'hld', 'java'] },
+  { key: 'concept-coding', name: 'Concept && Coding',    id: 'UCDJ2HAZ_hW-DMJj_U0zN38w', handle: '@conceptandcodingbyshrayansh',  topics: ['lld', 'hld', 'java'] },
   { key: 'engineering-digest', name: 'Engineering Digest', handle: '@EngineeringDigest', topics: ['java'] },
   { key: 'java-techie',    name: 'Java Techie',          handle: '@Javatechie',        topics: ['java', 'micro'] },
   { key: 'defog-tech',     name: 'Defog Tech',           handle: '@DefogTech',         topics: ['java', 'dist'] },
@@ -54,7 +54,7 @@ export const CHANNELS = [
   { key: 'gaurav-sen',     name: 'Gaurav Sen',           id: 'UCRPMAqdtSgd0Ipeef7iFsKw', handle: '@gkcs',         topics: ['hld', 'dist'] },
   { key: 'hussein-nasser', name: 'Hussein Nasser',       id: 'UC_ML5xP23TOWKUcc-oAE_Eg', handle: '@hnasr',        topics: ['data', 'dist', 'hld'] },
   { key: 'kleppmann',      name: 'Martin Kleppmann',     id: 'UClB4KPy5LkJj1t3SgYVtMOQ', handle: '@kleppmann',    topics: ['dist'] },
-  { key: 'arpit-bhayani',  name: 'Arpit Bhayani',        handle: '@ArpitBhayani',        topics: ['hld', 'dist', 'data'] },
+  { key: 'arpit-bhayani',  name: 'Arpit Bhayani',        id: 'UC_b1GUJv_2QiMP4BxC9-Dxg', handle: '@AsliEngineering',        topics: ['hld', 'dist', 'data'] },
   { key: 'hello-interview',name: 'Hello Interview',      handle: '@hello_interview',     topics: ['hld'] },
   { key: 'jordan',         name: 'Jordan has no life',   handle: '@jordanhasnolife5163', topics: ['hld', 'dist'] },
   { key: 'sudocode',       name: 'sudoCODE',             handle: '@sudocode',            topics: ['hld'] },
@@ -117,7 +117,6 @@ export const CHANNELS = [
   { key: 'dwarkesh',       name: 'Dwarkesh Podcast',     handle: '@DwarkeshPatel',       topics: ['ai'], kind: 'podcast' },
   { key: 'no-priors',      name: 'No Priors',            handle: '@NoPriorsPodcast',     topics: ['ai'], kind: 'podcast' },
   { key: 'real-python',    name: 'Real Python',          handle: '@realpython',          topics: ['python'], kind: 'podcast' },
-  { key: 'se-daily',       name: 'Software Engineering Daily', handle: '@SoftwareEngineeringDaily', topics: ['career'], kind: 'podcast' },
 ];
 
 // Podcast shelves — searched (long videos only) and merged with podcast channels.
