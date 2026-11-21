@@ -575,6 +575,21 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
+// light / dark theme toggle (persisted)
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#F7F5F0' : '#0A0B0D');
+  const b = document.getElementById('theme-btn');
+  if (b) b.setAttribute('aria-label', t === 'light' ? 'Switch to dark mode' : 'Switch to light mode');
+}
+applyTheme(document.documentElement.dataset.theme || 'dark');
+document.getElementById('theme-btn')?.addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  try { localStorage.setItem('devtube:theme', next); } catch {}
+  applyTheme(next);
+  toast(next === 'light' ? 'Light mode' : 'Dark mode');
+});
+
 // install prompt
 let deferred;
 window.addEventListener('beforeinstallprompt', (e) => {
