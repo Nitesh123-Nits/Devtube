@@ -8,7 +8,8 @@ import { CombinedSearchFeed, quickMatches, warmIndex } from './search.js';
 import { h, esc, icon, videoCard, skeletons, infinite, toast, fmtTime, fmtMinutes, timeAgo } from './ui.js';
 import { CLASSICS, PAPERS, CLASSIC_GROUPS, CLASSIC_MAP, CURATED_FOR } from './classics.js';
 import { renderMd } from './md.js';
-import { ACCENTS, DEFAULT_ACCENT, getAccent, applyAccent, resetAccent } from './accent.js';
+import { ACCENTS, DEFAULT_ACCENT, getAccent, applyAccent, resetAccent, restoreAccent } from './accent.js';
+restoreAccent(); // saved theme colour, applied as soon as the app starts
 import { BLOG_CATS, catById as feedCats, BlogFeed, cachedFirst, saveFirst, loadArticle, sanitize, blogSaved, blogRead, recall, remember } from './blogs.js';
 
 const main = document.getElementById('main');

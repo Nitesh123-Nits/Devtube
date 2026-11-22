@@ -38,8 +38,10 @@ export function accentCss(hex) {
   const dark = towards(base, [255, 255, 255], DARK_BG, 6);   // text accent on the dark background
   const light = towards(base, [0, 0, 0], LIGHT_BG, 3.2);     // deeper shade for text on the light background
   const rgba = (c, a) => `rgba(${c.map(Math.round).join(',')},${a})`;
-  return `:root{--accent:${rgbToHex(dark)};--accent-solid:${rgbToHex(base)};--accent-ink:${rgbToHex(bestInk(dark))};--glow:${rgba(dark, 0.07)};--accent-a12:${rgba(base, 0.12)};--accent-a28:${rgba(base, 0.28)};--accent-a45:${rgba(base, 0.45)}}`
-    + `:root[data-theme="light"]{--accent:${rgbToHex(light)};--accent-ink:${rgbToHex(bestInk(base, light))};--glow:${rgba(light, 0.08)}}`;
+  // "html:root" outranks the stylesheet's ":root" defaults no matter where this <style> sits,
+  // so the saved colour always wins (also when injected before css/styles.css loads).
+  return `html:root{--accent:${rgbToHex(dark)};--accent-solid:${rgbToHex(base)};--accent-ink:${rgbToHex(bestInk(dark))};--glow:${rgba(dark, 0.07)};--accent-a12:${rgba(base, 0.12)};--accent-a28:${rgba(base, 0.28)};--accent-a45:${rgba(base, 0.45)}}`
+    + `html:root[data-theme="light"]{--accent:${rgbToHex(light)};--accent-ink:${rgbToHex(bestInk(base, light))};--glow:${rgba(light, 0.08)}}`;
 }
 
 export const getAccent = () => { try { return localStorage.getItem(KEY) || DEFAULT_ACCENT; } catch { return DEFAULT_ACCENT; } };
@@ -47,9 +49,18 @@ export const getAccent = () => { try { return localStorage.getItem(KEY) || DEFAU
 export function applyAccent(hex) {
   const css = accentCss(hex);
   let el = document.getElementById('accent-style');
-  if (!el) { el = document.createElement('style'); el.id = 'accent-style'; document.head.appendChild(el); }
+  if (!el) { el = document.createElement('style'); el.id = 'accent-style'; }
   el.textContent = css;
+  document.head.appendChild(el); // (re)move to the end of <head> so nothing later overrides it
   try { localStorage.setItem(KEY, hex); localStorage.setItem(CSS_KEY, css); } catch { /* storage full or disabled */ }
+}
+
+/** On startup: re-apply the saved colour with freshly generated CSS (fixes stale/old-format CSS). */
+export function restoreAccent() {
+  let saved = null;
+  try { saved = localStorage.getItem(KEY); } catch { /* storage disabled */ }
+  if (saved && /^#[0-9a-f]{6}$/i.test(saved)) applyAccent(saved);
+  else document.getElementById('accent-style')?.remove();
 }
 
 export function resetAccent() {
