@@ -7,6 +7,7 @@ import { openPlayer, closePlayer, createPlayer } from './player.js';
 import { CombinedSearchFeed, quickMatches, warmIndex } from './search.js';
 import { h, esc, icon, videoCard, skeletons, infinite, toast, fmtTime, fmtMinutes, timeAgo } from './ui.js';
 import { CLASSICS, PAPERS, CLASSIC_GROUPS, CLASSIC_MAP } from './classics.js';
+import { renderMd } from './md.js';
 import { BLOG_CATS, catById as feedCats, BlogFeed, cachedFirst, saveFirst, loadArticle, sanitize, blogSaved, blogRead, recall, remember } from './blogs.js';
 
 const main = document.getElementById('main');
@@ -264,7 +265,7 @@ function viewShelf(catId) {
     });
   } else {
     const items = [...PAPERS].sort((a, b) => a.year - b.year);
-    main.append(h(`<p class="b-progress mono dim small">${done(items)} of ${items.length} read · each summary takes about 2 minutes</p>`));
+    main.append(h(`<p class="b-progress mono dim small">${done(items)} of ${items.length} read · each lesson is a 4–6 minute read</p>`));
     main.append(h(`<div class="blist">${items.map(blogCard).join('')}</div>`));
   }
 }
@@ -306,7 +307,19 @@ async function viewRead({ token, params }) {
   });
 
   const body = art.querySelector('.r-body');
-  if (it.kind === 'classic' || it.kind === 'paper') { body.innerHTML = it.body; return; } // DevTube's own trusted content
+  if (it.kind === 'classic' || it.kind === 'paper') {   // DevTube's own lessons (Markdown files in /lessons)
+    try {
+      const res = await fetch(it.md);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const md = await res.text();
+      if (!alive(token)) return;
+      body.innerHTML = `<p class="r-lede">${esc(it.summary)}</p>` + renderMd(md)
+        + `<p class="r-src">${it.kind === 'paper' ? `Lesson written for DevTube from the original paper: “${esc(it.title)}” — ${esc(it.author)} (${esc(it.source)}, ${it.year}).` : `Lesson written for DevTube from the original post by ${esc(it.source)} (${it.year}).`}</p>`;
+    } catch {
+      if (alive(token)) body.innerHTML = `<div class="r-note"><p>${esc(it.summary)}</p><p class="dim">Couldn’t load the full lesson — check your connection and try again.</p></div>`;
+    }
+    return;
+  }
   if (it.kind === 'gha') {
     body.innerHTML = `${it.severity ? `<p><span class="sev sev-${esc(it.severity)}">${esc(it.severity)} severity</span></p>` : ''}
       ${it.tags?.length ? `<p><b>Affected:</b> ${it.tags.map((t) => `<code>${esc(t)}</code>`).join(' ')}</p>` : ''}

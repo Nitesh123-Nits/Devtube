@@ -516,3 +516,12 @@ body[data-view="reels"] main { padding: 0; }
 .r-src { margin-top: 2em; font-size: .82rem; color: var(--dim); }
 .reader .b-src { flex-wrap: wrap; row-gap: 4px; }
 .reader .b-src span:first-of-type { overflow: visible; white-space: normal; }
+/* lessons */
+.r-body ol { padding-left: 1.4em; } .r-body ol li { margin-bottom: .45em; }
+.r-body h4 { font-size: 1.04rem; margin: 1.4em 0 .4em; color: var(--text); }
+.r-body blockquote.callout { border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--s1)); color: var(--text); padding: 12px 16px; border-radius: 0 12px 12px 0; }
+.r-body .tbl { overflow-x: auto; margin: 0 0 1.1em; border: 1px solid var(--line); border-radius: 12px; }
+.r-body .tbl table { display: table; width: 100%; margin: 0; border: 0; font-size: .9rem; }
+.r-body .tbl th { background: var(--s1); font-weight: 600; }
+.r-body .tbl th, .r-body .tbl td { border: 0; border-bottom: 1px solid var(--line); padding: 8px 12px; vertical-align: top; }
+.r-body .tbl tr:last-child td { border-bottom: 0; }
