@@ -8,6 +8,7 @@ import { CombinedSearchFeed, quickMatches, warmIndex } from './search.js';
 import { h, esc, icon, videoCard, skeletons, infinite, toast, fmtTime, fmtMinutes, timeAgo } from './ui.js';
 import { CLASSICS, PAPERS, CLASSIC_GROUPS, CLASSIC_MAP, CURATED_FOR } from './classics.js';
 import { renderMd } from './md.js';
+import { ACCENTS, DEFAULT_ACCENT, getAccent, applyAccent, resetAccent } from './accent.js';
 import { BLOG_CATS, catById as feedCats, BlogFeed, cachedFirst, saveFirst, loadArticle, sanitize, blogSaved, blogRead, recall, remember } from './blogs.js';
 
 const main = document.getElementById('main');
@@ -780,6 +781,15 @@ function viewSettings() {
         <input name="piped" value="${esc(s.pipedInstance)}" placeholder="https://pipedapi.example.com"></label>
     </section>
     <section class="set">
+      <h2>Theme colour</h2><p class="dim small">Changes the accent colour (buttons, links, highlights, logo). Light and dark mode stay as they are.</p>
+      <div class="accents" role="radiogroup" aria-label="Theme colour">
+        ${ACCENTS.map(([name, hex]) => `<button type="button" class="sw" role="radio" data-accent="${hex}" title="${name}" aria-label="${name}" style="--sw:${hex}"></button>`).join('')}
+        <label class="custom" title="Pick any colour" aria-label="Pick any colour"><input type="color" name="accentCustom" value="${getAccent()}"></label>
+      </div>
+      <div class="accent-preview"><button type="button" class="btn-accent">Preview button</button><span class="chip on">Selected chip</span><span class="mono accent">link →</span>
+        <button type="button" class="btn-ghost sm" data-act="reset-accent">Reset to default</button></div>
+    </section>
+    <section class="set">
       <h2>Your field</h2><p class="dim small">Home feed and reels only show these topics.</p>
       <div class="chips wrap">${TOPICS.map((t) => `<button type="button" class="chip ${s.interests.includes(t.id) ? 'on' : ''}" data-int="${t.id}" style="--c:${t.color}">${t.icon} ${t.name}</button>`).join('')}</div>
     </section>
@@ -800,7 +810,24 @@ function viewSettings() {
     <p class="mono dim small center">DevTube · developer content only · v1.0</p></div>`);
   main.append(el);
 
+  // Theme colour: presets, any custom colour, and reset.
+  const paintAccent = () => {
+    const cur = getAccent().toUpperCase();
+    const preset = ACCENTS.some(([, hex]) => hex === cur);
+    el.querySelectorAll('[data-accent]').forEach((x) => { const on = x.dataset.accent === cur; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); });
+    el.querySelector('.accents .custom').classList.toggle('on', !preset);
+    el.querySelector('[name="accentCustom"]').value = cur.toLowerCase();
+  };
+  paintAccent();
+  el.querySelector('.accents').addEventListener('click', (e) => {
+    const sw = e.target.closest('[data-accent]'); if (!sw) return;
+    if (sw.dataset.accent === DEFAULT_ACCENT) resetAccent(); else applyAccent(sw.dataset.accent);
+    paintAccent();
+  });
+  el.querySelector('[name="accentCustom"]').addEventListener('input', (e) => { applyAccent(e.target.value.toUpperCase()); paintAccent(); });
+
   el.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-act="reset-accent"]')) { resetAccent(); paintAccent(); toast('Theme colour reset'); return; }
     const b = e.target.closest('[data-act], [data-int]'); if (!b) return;
     if (b.dataset.int) {
       const cur = new Set(settings.get().interests);

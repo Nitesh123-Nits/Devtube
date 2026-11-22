@@ -8,6 +8,10 @@
   --dim: #8B909A;
   --accent: #FFB224;
   --accent-ink: #1A1200;
+  --accent-solid: #FFB224;
+  --accent-a12: rgba(255,178,36,.12);
+  --accent-a28: rgba(255,178,36,.28);
+  --accent-a45: rgba(255,178,36,.45);
   --radius: 14px;
   --top: 60px;
   --nav: 64px;
@@ -37,7 +41,7 @@
   --glow: rgba(217,138,0,.08);
   color-scheme: light;
 }
-:root[data-theme="light"] .btn-accent, :root[data-theme="light"] .lg-mark, :root[data-theme="light"] .rt-ic, :root[data-theme="light"] .speed button.on { background: #FFB224; }
+:root[data-theme="light"] .btn-accent, :root[data-theme="light"] .lg-mark, :root[data-theme="light"] .rt-ic, :root[data-theme="light"] .speed button.on { background: var(--accent-solid); }
 #theme-btn .ic-moon { display: none; }
 :root[data-theme="light"] #theme-btn .ic-sun { display: none; }
 :root[data-theme="light"] #theme-btn .ic-moon { display: block; }
@@ -81,7 +85,7 @@ h1, h2, h3 { font-family: var(--f-head); letter-spacing: -0.02em; margin: 0; }
 .lg-mark {
   display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px;
   background: var(--accent); color: var(--accent-ink); font: 700 .8rem var(--f-mono);
-  box-shadow: 0 0 0 1px rgba(255,178,36,.4), 0 6px 20px -6px rgba(255,178,36,.6);
+  box-shadow: 0 0 0 1px var(--accent-a45), 0 6px 20px -6px var(--accent-a45);
 }
 .logo.big { font-size: 1.6rem; justify-content: center; }
 .top-search {
@@ -163,7 +167,7 @@ main { padding: calc(var(--top) + 22px) 28px 60px calc(var(--side) + 28px); min-
 .banner {
   display: flex; align-items: center; gap: 16px; justify-content: space-between; margin-bottom: 20px;
   padding: 14px 16px; border-radius: var(--radius); font-size: .88rem;
-  background: linear-gradient(90deg, rgba(255,178,36,.12), rgba(255,178,36,.03)); border: 1px solid rgba(255,178,36,.28);
+  background: linear-gradient(90deg, var(--accent-a12), transparent); border: 1px solid var(--accent-a28);
 }
 
 /* ── chips & tabs */
@@ -221,7 +225,7 @@ main { padding: calc(var(--top) + 22px) 28px 60px calc(var(--side) + 28px); min-
   display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin: 0 0 26px;
   background: var(--s1); border: 1px solid var(--line); border-radius: var(--radius); transition: border-color .2s;
 }
-.reel-teaser:hover, .link-card:hover { border-color: rgba(255,178,36,.45); }
+.reel-teaser:hover, .link-card:hover { border-color: var(--accent-a45); }
 .reel-teaser > span:nth-child(2), .link-card > span:nth-child(2) { flex: 1; display: flex; flex-direction: column; }
 .reel-teaser small, .link-card small { font-size: .82rem; }
 .rt-ic { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: var(--accent); color: var(--accent-ink); }
@@ -332,7 +336,7 @@ body.sheet-open { overflow: hidden; }
 .note-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
 .note-list li { display: flex; align-items: flex-start; gap: 10px; font-size: .9rem; }
 .note-list li > span { flex: 1; padding-top: 2px; }
-.ts { color: var(--accent); background: rgba(255,178,36,.1); padding: 3px 7px; border-radius: 6px; flex: none; }
+.ts { color: var(--accent); background: var(--accent-a12); padding: 3px 7px; border-radius: 6px; flex: none; }
 .upnext-h { margin-bottom: 10px; }
 .upnext-list { display: grid; gap: 10px; }
 .un-item { display: grid; grid-template-columns: 140px 1fr; gap: 10px; text-align: left; border-radius: 10px; }
@@ -541,3 +545,15 @@ body[data-view="reels"] main { padding: 0; }
 .today { margin-bottom: 22px; }
 .today-read .bcard { height: 100%; }
 .today-read .pick { width: min(320px, 82vw); }
+
+/* theme colour picker (Settings) */
+.accents { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; align-items: center; }
+.accents .sw { width: 38px; height: 38px; border-radius: 50%; border: 2px solid var(--bg); outline: 1px solid var(--line); background: var(--sw); cursor: pointer; padding: 0; transition: transform .12s; }
+.accents .sw:hover { transform: scale(1.08); }
+.accents .sw.on { outline: 3px solid var(--text); outline-offset: 1px; }
+.accents .custom { position: relative; width: 38px; height: 38px; border-radius: 50%; overflow: hidden; cursor: pointer;
+  background: conic-gradient(#F04438, #FFB224, #84CC16, #14B8A6, #3B82F6, #8B5CF6, #EC4899, #F04438); outline: 1px solid var(--line); border: 2px solid var(--bg); }
+.accents .custom.on { outline: 3px solid var(--text); outline-offset: 1px; }
+.accents .custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; border: 0; padding: 0; }
+.accent-preview { display: flex; gap: 10px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+.accent-preview .chip.on { --c: var(--accent); }

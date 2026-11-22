@@ -15,6 +15,7 @@
       if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
       document.documentElement.dataset.theme = t;
       try { if (localStorage.getItem('devtube:nav') === 'closed') document.documentElement.classList.add('nav-closed'); } catch (e) {}
+      try { var ac = localStorage.getItem('devtube:accentCss'); if (ac) { var st = document.createElement('style'); st.id = 'accent-style'; st.textContent = ac; document.head.appendChild(st); } } catch (e) {}
     })();
   </script>
   <link rel="manifest" href="manifest.webmanifest">
