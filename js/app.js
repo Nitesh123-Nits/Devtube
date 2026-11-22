@@ -6,6 +6,7 @@ import { Feed, channelSource, activeChannels, channels, invalidateChannels, topi
 import { openPlayer, closePlayer, createPlayer } from './player.js';
 import { CombinedSearchFeed, quickMatches, warmIndex } from './search.js';
 import { h, esc, icon, videoCard, skeletons, infinite, toast, fmtTime, fmtMinutes, timeAgo } from './ui.js';
+import { BLOG_CATS, catById, BlogFeed, cachedFirst, saveFirst, loadArticle, sanitize, blogSaved, blogRead, recall, remember } from './blogs.js';
 
 const main = document.getElementById('main');
 let teardown = [];            // cleanup fns for the current view
@@ -18,6 +19,8 @@ const routes = [
   [/^\/explore$/, viewExplore],
   [/^\/topic\/([\w-]+)$/, viewTopic],
   [/^\/reels$/, viewReels],
+  [/^\/blogs$/, viewBlogs],
+  [/^\/read$/, viewRead],
   [/^\/podcasts$/, viewPodcasts],
   [/^\/channels$/, viewChannels],
   [/^\/channel\/(.+)$/, viewChannel],
@@ -46,7 +49,8 @@ function route() {
   main.scrollTop = 0; window.scrollTo(0, 0);
   document.body.dataset.view = path.split('/')[1];
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', path.startsWith('/' + a.dataset.nav)
-    || (a.dataset.nav === 'explore' && path.startsWith('/topic'))));
+    || (a.dataset.nav === 'explore' && path.startsWith('/topic'))
+    || (a.dataset.nav === 'blogs' && path.startsWith('/read'))));
   for (const [re, fn] of routes) {
     const m = re.exec(path);
     if (m) return fn({ token, params, args: m.slice(1).map(decodeURIComponent) });
@@ -130,6 +134,175 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches?.('[data-vid]')) e.target.click();
 });
 
+// ───────────────────────────── blogs
+const favicon = (u) => { try { return `https://www.google.com/s2/favicons?domain=${new URL(u).hostname}&sz=64`; } catch { return ''; } };
+function blogCard(it) {
+  const c = catById[it.cat] || {};
+  const meta = [
+    it.severity ? `<span class="sev sev-${esc(it.severity)}">${esc(it.severity)}</span>` : '',
+    it.mins ? `${it.mins} min read` : '',
+    it.score ? `▲ ${it.score}` : '', it.comments ? `💬 ${it.comments}` : '',
+    ...(it.tags || []).slice(0, 3).map((t) => `#${esc(String(t).toLowerCase().replace(/\s+/g, ''))}`),
+  ].filter(Boolean).join('<i>·</i>');
+  return `<article class="bcard${blogRead.has(it.key) ? ' read' : ''}" data-bkey="${esc(it.key)}" tabindex="0" style="--c:${c.color || 'var(--accent)'}">
+    <div class="b-main">
+      <p class="b-src mono"><img src="${esc(favicon(it.url))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"><span>${esc(it.source)}</span><i>·</i><span>${timeAgo(it.date)}</span></p>
+      <h3>${esc(it.title)}</h3>
+      ${it.summary ? `<p class="b-sum">${esc(it.summary)}</p>` : ''}
+      ${meta ? `<p class="b-meta mono">${meta}</p>` : ''}
+    </div>
+    ${it.cover ? `<img class="b-cover" src="${esc(it.cover)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
+  </article>`;
+}
+document.addEventListener('click', (e) => {
+  const card = e.target.closest('[data-bkey]');
+  if (!card) return;
+  e.preventDefault();
+  location.hash = '#/read?k=' + encodeURIComponent(card.dataset.bkey);
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches?.('[data-bkey]')) e.target.click(); });
+
+function viewBlogs({ token, params }) {
+  const want = params.get('c');
+  const catId = catById[want] || want === 'saved' ? want : 'foryou';
+  const cat = catById[catId];
+  main.append(h(`<header class="page-h"><h1>${icon('blog')} Blogs</h1>
+    <span class="b-upd mono dim small"></span>
+    <button class="btn-ghost sm b-refresh" type="button">↻ Refresh</button>
+    <p class="dim">${catId === 'saved' ? 'Articles you saved to read later.' : esc(cat.blurb) + ' — fresh posts keep coming as you scroll.'}</p></header>`));
+  main.append(h(`<nav class="chips b-chips" aria-label="Blog categories">
+    ${BLOG_CATS.map((c) => `<a class="chip${c.id === catId ? ' on' : ''}" href="#/blogs?c=${c.id}" style="--c:${c.color}"><span>${c.icon}</span>${c.name}</a>`).join('')}
+    <a class="chip${catId === 'saved' ? ' on' : ''}" href="#/blogs?c=saved">${icon('bookmark')}Saved</a></nav>`));
+  main.querySelector('.b-chips .on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const pill = h('<button class="b-newpill" type="button" hidden></button>'); main.append(pill);
+  const list = h('<div class="blist"></div>'); main.append(list);
+  const upd = main.querySelector('.b-upd');
+  main.querySelector('.b-refresh').addEventListener('click', () => { cacheBust(catId); lastKey = ''; route(); });
+
+  if (catId === 'saved') {
+    main.querySelector('.b-refresh').hidden = true;
+    const all = blogSaved.all().map(remember);
+    list.innerHTML = all.length ? all.map(blogCard).join('') : `<div class="empty"><div class="empty-ic">${icon('bookmark')}</div><h3>Nothing saved yet</h3><p class="dim">Tap “Save” on any article to keep it here.</p></div>`;
+    return;
+  }
+
+  const tag = (items) => items.map((it) => ({ ...it, cat: it.cat || catId }));
+  const shown = new Set();
+  const append = (items) => { const fresh = items.filter((it) => !shown.has(it.key)); fresh.forEach((it) => shown.add(it.key)); list.insertAdjacentHTML('beforeend', fresh.map(blogCard).join('')); return fresh.length; };
+  const setUpd = (at) => { upd.textContent = at ? `updated ${timeAgo(new Date(at).toISOString())}` : ''; };
+
+  const feed = new BlogFeed(cat);
+  const cached = cachedFirst(catId);
+  let first = !cached;
+  if (cached) { feed.prime(cached.items); append(tag(cached.items).map(remember)); setUpd(cached.at); }
+  else list.innerHTML = blogSkeletons(6);
+
+  // background refresh: new posts are added on top (or offered with a pill if you've scrolled down)
+  let refreshing = false;
+  async function refresh() {
+    if (refreshing || !alive(token)) return; refreshing = true;
+    try {
+      const f = new BlogFeed(cat);
+      const items = tag(await f.next());
+      if (!alive(token) || !items.length) return;
+      saveFirst(catId, items); setUpd(Date.now());
+      const fresh = items.filter((it) => !shown.has(it.key));
+      if (!fresh.length) return;
+      const put = () => {
+        fresh.forEach((it) => shown.add(it.key));
+        list.insertAdjacentHTML('afterbegin', fresh.map(blogCard).join(''));
+        [...list.children].slice(0, fresh.length).forEach((el) => el.classList.add('new'));
+        pill.hidden = true;
+      };
+      if (window.scrollY < 300) put();
+      else { pill.textContent = `↑ ${fresh.length} new post${fresh.length > 1 ? 's' : ''}`; pill.hidden = false; pill.onclick = () => { put(); window.scrollTo({ top: 0, behavior: 'smooth' }); }; }
+    } catch { /* keep what's on screen */ } finally { refreshing = false; }
+  }
+  if (cached && Date.now() - cached.at > 10 * 60e3) refresh();
+  const timer = setInterval(refresh, 10 * 60e3);
+  teardown.push(() => clearInterval(timer));
+
+  const sentinel = h('<div class="sentinel"><span class="spinner"></span></div>'); list.after(sentinel);
+  teardown.push(() => sentinel.remove());
+  teardown.push(infinite(sentinel, async () => {
+    const items = tag(await feed.next());
+    if (!alive(token)) return false;
+    if (first) {
+      list.innerHTML = ''; first = false;
+      if (items.length) { saveFirst(catId, items); setUpd(Date.now()); }
+    }
+    append(items);
+    if (!list.children.length && feed.exhausted) {
+      list.innerHTML = `<div class="empty"><div class="empty-ic">${icon('x')}</div><h3>Couldn’t load articles</h3><p class="dim">Check your internet connection and tap Refresh.</p></div>`;
+      return false;
+    }
+    if (feed.exhausted) { sentinel.innerHTML = '<span class="mono dim small">// you’ve read it all — check back soon</span>'; return false; }
+    return true;
+  }));
+}
+const cacheBust = (catId) => { try { localStorage.removeItem('devtube:c:blogs:' + catId); } catch {} };
+const blogSkeletons = (n) => Array.from({ length: n }, () => '<div class="bcard sk"><div class="b-main"><i></i><i></i><i></i></div></div>').join('');
+
+async function viewRead({ token, params }) {
+  const key = params.get('k') || '';
+  const it = recall(key) || blogSaved.all().find((x) => x.key === key);
+  const back = () => (window.history.length > 1 ? window.history.back() : (location.hash = '#/blogs'));
+  if (!it) {
+    main.append(h(`<div class="empty"><div class="empty-ic">${icon('blog')}</div><h3>This article isn’t loaded any more</h3><p class="dim">Open it again from the Blogs list.</p><a class="btn-ghost" href="#/blogs">Go to Blogs</a></div>`));
+    return;
+  }
+  blogRead.mark(it.key);
+  const c = catById[it.cat] || {};
+  const art = h(`<article class="reader" style="--c:${c.color || 'var(--accent)'}">
+    <div class="r-top"><button class="btn-ghost sm r-back" type="button">${icon('back')} Back</button>
+      <span class="mono dim small">${c.icon || ''} ${esc(c.name || 'Blogs')}</span></div>
+    <p class="b-src mono"><img src="${esc(favicon(it.url))}" alt="" referrerpolicy="no-referrer" onerror="this.remove()"><span>${esc(it.source)}</span><i>·</i><span>${timeAgo(it.date)}</span>${it.author ? `<i>·</i><span>${esc(it.author)}</span>` : ''}${it.mins ? `<i>·</i><span>${it.mins} min read</span>` : ''}</p>
+    <h1>${esc(it.title)}</h1>
+    <div class="r-actions">
+      <a class="btn-accent" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">Read on site ${icon('external')}</a>
+      ${it.discuss ? `<a class="btn-ghost" href="${esc(it.discuss)}" target="_blank" rel="noopener noreferrer">💬 ${it.comments || ''} comments</a>` : ''}
+      <button class="btn-ghost r-save" type="button">${icon('bookmark')} <span></span></button>
+      <button class="btn-ghost r-share" type="button">${icon('share')} Share</button>
+    </div>
+    ${it.cover ? `<img class="r-cover" src="${esc(it.cover)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
+    <div class="r-body"><div class="r-loading"><span class="spinner"></span></div></div>
+  </article>`);
+  main.append(art);
+  art.querySelector('.r-back').addEventListener('click', back);
+  const saveBtn = art.querySelector('.r-save');
+  const paintSave = () => { const on = blogSaved.has(it.key); saveBtn.classList.toggle('on', on); saveBtn.querySelector('span').textContent = on ? 'Saved' : 'Save'; };
+  paintSave();
+  saveBtn.addEventListener('click', () => { toast(blogSaved.toggle(it) ? 'Saved for later' : 'Removed from saved'); paintSave(); });
+  art.querySelector('.r-share').addEventListener('click', async () => {
+    try { if (navigator.share) await navigator.share({ title: it.title, url: it.url }); else { await navigator.clipboard.writeText(it.url); toast('Link copied'); } } catch { /* cancelled */ }
+  });
+
+  const body = art.querySelector('.r-body');
+  if (it.kind === 'gha') {
+    body.innerHTML = `${it.severity ? `<p><span class="sev sev-${esc(it.severity)}">${esc(it.severity)} severity</span></p>` : ''}
+      ${it.tags?.length ? `<p><b>Affected:</b> ${it.tags.map((t) => `<code>${esc(t)}</code>`).join(' ')}</p>` : ''}
+      ${it.fixed?.length ? `<p><b>Patched in:</b> ${it.fixed.map((t) => `<code>${esc(t)}</code>`).join(' ')} — upgrade to this version or later.</p>` : '<p><b>No patched version listed yet.</b> Check the advisory for workarounds.</p>'}
+      ${(it.body || it.summary || '').split(/\n{2,}/).map((p) => `<p>${esc(p.replace(/[#*`]/g, '').trim())}</p>`).join('')}`;
+    return;
+  }
+  if (it.kind === 'hn') {
+    body.innerHTML = `<div class="r-note"><p>This story was shared on Hacker News${it.score ? ` and has <b>${it.score} points</b>` : ''}${it.comments ? ` and <b>${it.comments} comments</b>` : ''}.</p>
+      <p class="dim">It lives on <b>${esc(it.source)}</b> — open it with “Read on site”${it.discuss ? ', or read what engineers are saying in the comments' : ''}.</p></div>`;
+    return;
+  }
+  try {
+    const html = await loadArticle(it);
+    if (!alive(token)) return;
+    const safe = sanitize(html, it.url);
+    body.innerHTML = safe && safe.replace(/<[^>]+>/g, '').trim().length > 80
+      ? safe + `<p class="r-end"><a class="btn-ghost" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">Continue on ${esc(it.source)} ${icon('external')}</a></p>`
+      : `<div class="r-note"><p>${esc(it.summary || 'The full text is on the original site.')}</p><p class="dim">This blog only shares a preview — tap “Read on site” for the full article.</p></div>`;
+  } catch {
+    if (!alive(token)) return;
+    body.innerHTML = `<div class="r-note"><p>${esc(it.summary || '')}</p><p class="dim">Couldn’t load the full text here — tap “Read on site”.</p></div>`;
+  }
+}
+
 // ───────────────────────────── views
 function viewHome({ token }) {
   const s = settings.get();
@@ -156,6 +329,10 @@ function viewHome({ token }) {
       <span><b>Dev Reels</b><small class="dim">Quick concepts in under 3 minutes — swipe to learn</small></span>
       <span class="mono accent">open →</span></a>`);
   main.append(reelsTeaser);
+  main.append(h(`<a class="reel-teaser blog-teaser" href="#/blogs">
+      <span class="rt-ic">${icon('blog')}</span>
+      <span><b>Dev Blogs</b><small class="dim">Fresh reads on Java, Spring, system design, AI and security — updated all day</small></span>
+      <span class="mono accent">read →</span></a>`));
   main.append(h(`<div class="row-h"><h2>Fresh from your creators</h2><span class="mono dim small">${s.interests.length} interests</span></div>`));
   const grid = h('<div></div>'); main.append(grid);
   mountGrid(grid, homeFeed(), { token, emptyText: 'Pick some interests in Settings to fill your feed.' });
