@@ -525,3 +525,19 @@ body[data-view="reels"] main { padding: 0; }
 .r-body .tbl th { background: var(--s1); font-weight: 600; }
 .r-body .tbl th, .r-body .tbl td { border: 0; border-bottom: 1px solid var(--line); padding: 8px 12px; vertical-align: top; }
 .r-body .tbl tr:last-child td { border-bottom: 0; }
+/* top-first & daily picks */
+.b-top { font-family: var(--f-mono); font-size: .66rem; font-weight: 600; padding: 2px 7px; border-radius: 6px; background: color-mix(in srgb, #F97316 18%, var(--s2)); color: #FB923C; }
+:root[data-theme="light"] .b-top { color: #C2410C; }
+.b-must { margin-bottom: 22px; }
+.b-must .bcard { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.b-feedh { margin-top: 4px; }
+.today .scroller { gap: 14px; }
+.pick { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.today .pick { flex: 0 0 auto; width: min(300px, 78vw); }
+.pick-t { font-size: .7rem; color: var(--c); font-weight: 600; letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.today-read { margin: 6px 0 26px; }
+.today-read .blist { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); }
+.sortchips { margin: -6px 0 14px; }
+.today { margin-bottom: 22px; }
+.today-read .bcard { height: 100%; }
+.today-read .pick { width: min(320px, 82vw); }

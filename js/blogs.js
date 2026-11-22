@@ -117,33 +117,47 @@ const readMins = (text) => Math.max(1, Math.round(text.split(/\s+/).length / 220
 /* ───────────────────────────── source adapters ───────────────────────────── */
 // Each returns { items, more } and keeps its own paging state on `st`.
 
+// Most-read first: DEV's top posts of the last 7 days, then of the last 30 days, then newest.
+const DEVTO_PHASES = [{ top: 7, label: 'Top this week', pages: 2 }, { top: 30, label: 'Top this month', pages: 3 }, { top: 0, label: '', pages: 60 }];
 async function fromDevto(s, st, per) {
+  st.phase = st.phase || 0;
+  const ph = DEVTO_PHASES[st.phase];
   st.page = (st.page || 0) + 1;
-  const { data } = await getJSON(`https://dev.to/api/articles?tag=${encodeURIComponent(s.tag)}&per_page=${per}&page=${st.page}`);
+  const { data } = await getJSON(`https://dev.to/api/articles?tag=${encodeURIComponent(s.tag)}&per_page=${per}&page=${st.page}${ph.top ? `&top=${ph.top}` : ''}`);
+  const moreHere = (data || []).length === per && st.page < ph.pages;
+  if (!moreHere && st.phase < DEVTO_PHASES.length - 1) { st.phase++; st.page = 0; }
   const items = (data || []).filter((a) => (a.public_reactions_count || 0) >= 2 || (a.comments_count || 0) >= 2).map((a) => ({
     key: canon(a.url), kind: 'devto', devtoId: a.id, url: a.url, title: a.title,
     summary: clip(a.description || ''), cover: a.cover_image || '', date: isoOf(a.published_at),
     source: 'DEV Community', author: a.user?.name || '', mins: a.reading_time_minutes || 0,
-    tags: (a.tag_list || []).slice(0, 4), score: a.public_reactions_count || 0, comments: a.comments_count || 0,
+    tags: (a.tag_list || []).slice(0, 4), score: a.public_reactions_count || 0, comments: a.comments_count || 0, badge: ph.label,
   }));
-  return { items, more: (data || []).length === per && st.page < 60 };
+  if (ph.top) items.sort((x, y) => y.score - x.score);
+  return { items, more: moreHere || st.phase < DEVTO_PHASES.length - 1 };
 }
 
+// Most-read first: the highest-voted stories of the last 30 days, then newest.
 async function fromHN(s, st) {
   st.page = st.page || 0;
-  const p = new URLSearchParams({ tags: 'story', hitsPerPage: '20', page: String(st.page), numericFilters: `points>${s.minPoints}` });
+  const topPhase = !st.latest;
+  const since = Math.floor(Date.now() / 1000) - 30 * 86400;
+  const p = new URLSearchParams({ tags: 'story', hitsPerPage: '20', page: String(st.page),
+    numericFilters: topPhase ? `points>${Math.max(s.minPoints, 40)},created_at_i>${since}` : `points>${s.minPoints}` });
   if (s.q) { p.set('query', s.q); p.set('optionalWords', s.q.replace(/"/g, '')); }
-  const { data } = await getJSON(`https://hn.algolia.com/api/v1/search_by_date?${p}`);
+  const { data } = await getJSON(`https://hn.algolia.com/api/v1/${topPhase ? 'search' : 'search_by_date'}?${p}`);
   st.page++;
+  if (topPhase && (st.page >= Math.min(data.nbPages || 0, 3))) { st.latest = true; st.page = 0; }
   const items = (data.hits || []).filter((x) => x.title).map((x) => {
     const url = x.url || `https://news.ycombinator.com/item?id=${x.objectID}`;
     return {
       key: canon(url), kind: 'hn', url, title: x.title, summary: '', cover: '', date: isoOf(x.created_at),
       source: hostOf(url) || 'Hacker News', author: x.author || '', mins: 0, tags: [],
       score: x.points || 0, comments: x.num_comments || 0, discuss: `https://news.ycombinator.com/item?id=${x.objectID}`,
+      badge: topPhase ? 'Top this month' : '',
     };
   });
-  return { items, more: st.page < Math.min(data.nbPages || 0, 40) };
+  if (topPhase) items.sort((a, b) => b.score - a.score);
+  return { items, more: topPhase || st.page < Math.min(data.nbPages || 0, 40) };
 }
 
 async function fromGHA(s, st) {
@@ -250,18 +264,16 @@ export class BlogFeed {
         if (x.first || x.fails >= 2) x.done = true; // a feed that fails at once, or twice later, is skipped
         x.first = false;
       });
+      // Each source is already ranked (most-read first; RSS newest first). Take ranked items first
+      // (highest engagement), then interleave the rest round-robin so no single source floods the page.
+      const lists = results.map((r) => (r.status === 'fulfilled' ? r.value.filter((it) => it.url && it.title && !this.seen.has(it.key)) : []));
       const fresh = [];
-      results.forEach((r) => {
-        if (r.status !== 'fulfilled') return;
-        r.value.forEach((it) => {
-          if (!it.url || !it.title || this.seen.has(it.key)) return;
-          this.seen.add(it.key); fresh.push(remember(it));
-        });
-      });
-      if (fresh.length) {
-        fresh.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-        return fresh;
-      }
+      const take = (it) => { if (this.seen.has(it.key)) return; this.seen.add(it.key); fresh.push(remember(it)); };
+      const top = lists.map((l) => l.filter((it) => it.badge)); // each list is already best-first
+      for (let i = 0; top.some((l) => i < l.length); i++) top.forEach((l) => { if (l[i]) take(l[i]); });
+      const rest = lists.map((l) => l.filter((it) => !it.badge));
+      for (let i = 0; rest.some((l) => i < l.length); i++) rest.forEach((l) => { if (l[i]) take(l[i]); });
+      if (fresh.length) return fresh;
     }
     this.exhausted = this.state.every((x) => x.done);
     return [];

@@ -2,11 +2,11 @@
 import { TOPICS, PODCAST_SHELVES, REEL_QUERIES } from './catalog.js';
 import { settings, saved, liked, history, progress, notes, stats, follows, searches, cache, exportData, importData, onChange } from './store.js';
 import { provider, hasKey, thumb } from './api.js';
-import { Feed, channelSource, activeChannels, channels, invalidateChannels, topicFeed, homeFeed, reelsFeed, podcastFeed, searchFeed } from './feed.js';
+import { Feed, channelSource, activeChannels, channels, invalidateChannels, topicFeed, homeFeed, reelsFeed, podcastFeed, searchFeed, dailyPicks, dayKey, seeded } from './feed.js';
 import { openPlayer, closePlayer, createPlayer } from './player.js';
 import { CombinedSearchFeed, quickMatches, warmIndex } from './search.js';
 import { h, esc, icon, videoCard, skeletons, infinite, toast, fmtTime, fmtMinutes, timeAgo } from './ui.js';
-import { CLASSICS, PAPERS, CLASSIC_GROUPS, CLASSIC_MAP } from './classics.js';
+import { CLASSICS, PAPERS, CLASSIC_GROUPS, CLASSIC_MAP, CURATED_FOR } from './classics.js';
 import { renderMd } from './md.js';
 import { BLOG_CATS, catById as feedCats, BlogFeed, cachedFirst, saveFirst, loadArticle, sanitize, blogSaved, blogRead, recall, remember } from './blogs.js';
 
@@ -142,10 +142,17 @@ const SHELVES = {
   papers: { id: 'papers', name: 'Paper Summaries', icon: '📜', color: '#F472B6', blurb: 'The landmark papers behind scalable, distributed, resilient systems — summarised so you don’t have to read the PDFs' },
 };
 const catById = { ...feedCats, ...SHELVES };
+// Stable for the whole day, different every day.
+function dailyPick(list, salt, n = 1) {
+  const a = [...list]; let x = seeded(dayKey() + ':' + salt);
+  for (let i = a.length - 1; i > 0; i--) { x = Math.imul(x ^ (x >>> 15), 2246822507) >>> 0; const j = x % (i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a.slice(0, n);
+}
 const favicon = (u) => { try { return `https://www.google.com/s2/favicons?domain=${new URL(u).hostname}&sz=64`; } catch { return ''; } };
 function blogCard(it) {
   const c = catById[it.cat] || {};
   const meta = [
+    it.badge ? `<span class="b-top">🔥 ${esc(it.badge)}</span>` : '',
     it.severity ? `<span class="sev sev-${esc(it.severity)}">${esc(it.severity)}</span>` : '',
     it.mins ? `${it.mins} min read` : '',
     it.score ? `▲ ${it.score}` : '', it.comments ? `💬 ${it.comments}` : '',
@@ -194,6 +201,12 @@ function viewBlogs({ token, params }) {
     return;
   }
 
+  const picks = dailyPick(CURATED_FOR[catId] || [], 'blogs:' + catId, 3).map((k) => CLASSIC_MAP[k]).filter(Boolean);
+  if (picks.length) {
+    list.before(h(`<section class="b-must"><div class="row-h"><h2>⭐ Must-read ${catId === 'foryou' ? 'today' : 'in ' + esc(cat.name)}</h2><a class="mono small" href="#/blogs?c=classics">all classics →</a></div>
+      <div class="blist">${picks.map(blogCard).join('')}</div></section>`));
+    list.before(h(`<div class="row-h b-feedh"><h2>🔥 Most read right now</h2><span class="mono dim small">then the newest</span></div>`));
+  }
   const tag = (items) => items.map((it) => ({ ...it, cat: it.cat || catId }));
   const shown = new Set();
   const append = (items) => { const fresh = items.filter((it) => !shown.has(it.key)); fresh.forEach((it) => shown.add(it.key)); list.insertAdjacentHTML('beforeend', fresh.map(blogCard).join('')); return fresh.length; };
@@ -375,7 +388,21 @@ function viewHome({ token }) {
       <span class="rt-ic">${icon('blog')}</span>
       <span><b>Dev Blogs</b><small class="dim">Fresh reads on Java, Spring, system design, AI and security — updated all day</small></span>
       <span class="mono accent">read →</span></a>`));
-  main.append(h(`<div class="row-h"><h2>Fresh from your creators</h2><span class="mono dim small">${s.interests.length} interests</span></div>`));
+  // Today's picks: one must-watch per interest and one must-read per shelf — new every day.
+  const todayV = h(`<section class="row today"><div class="row-h"><h2>🎯 Today’s must-watch</h2><span class="mono dim small">one top video per topic · new every day</span></div><div class="scroller"></div></section>`);
+  main.append(todayV);
+  dailyPicks(s.interests.map((id) => topicById[id]).filter(Boolean)).then((picks) => {
+    if (!alive(token)) return;
+    if (!picks.length) { todayV.remove(); return; }
+    const sc = todayV.querySelector('.scroller');
+    sc._videos = picks.map((p) => p.video);
+    sc.innerHTML = picks.map((p) => `<div class="pick" style="--c:${p.topic.color}"><span class="pick-t mono">${p.topic.icon} ${esc(p.topic.name)}</span>${videoCard(p.video)}</div>`).join('');
+  }).catch(() => todayV.remove());
+  const readPicks = [...CLASSIC_GROUPS.map((g) => dailyPick(CLASSICS.filter((x) => x.group === g), 'home:' + g)[0]), dailyPick(PAPERS, 'home:papers')[0]].filter(Boolean);
+  const todayR = h(`<section class="row today today-read"><div class="row-h"><h2>📚 Today’s must-read</h2><a class="mono small" href="#/blogs?c=classics">all →</a></div>
+    <div class="scroller">${readPicks.map((it) => `<div class="pick" style="--c:var(--accent)"><span class="pick-t mono">${it.kind === 'paper' ? '📜 Paper' : esc(it.group)}</span>${blogCard(it)}</div>`).join('')}</div></section>`);
+  main.querySelector('.hero').after(todayV, todayR); // daily picks come first on Home
+  main.append(h(`<div class="row-h"><h2>🔥 Top picks from your creators</h2><span class="mono dim small">most watched first</span></div>`));
   const grid = h('<div></div>'); main.append(grid);
   mountGrid(grid, homeFeed(), { token, emptyText: 'Pick some interests in Settings to fill your feed.' });
 }
@@ -405,15 +432,20 @@ async function viewExplore({ token }) {
 async function viewTopic({ token, args: [id], params }) {
   const t = topicById[id]; if (!t) return (location.hash = '#/explore');
   const mode = params.get('m') === 'shorts' ? 'shorts' : 'videos';
+  const order = params.get('o') === 'latest' ? 'latest' : 'top';
+  const q = (o) => { const p = new URLSearchParams(); if (mode === 'shorts') p.set('m', 'shorts'); if (o === 'latest') p.set('o', 'latest'); const s = p.toString(); return `#/topic/${id}${s ? '?' + s : ''}`; };
   main.append(h(`<header class="page-h topic-h" style="--c:${t.color}">
     <a class="icon-btn" href="#/explore" aria-label="Back">${icon('back')}</a>
     <div><p class="mono dim small">topic</p><h1>${t.icon} ${t.name}</h1></div></header>`));
   main.append(h(`<div class="tabs">
     <a class="${mode === 'videos' ? 'on' : ''}" href="#/topic/${id}">Videos</a>
     <a class="${mode === 'shorts' ? 'on' : ''}" href="#/topic/${id}?m=shorts">Shorts</a></div>`));
+  main.append(h(`<nav class="chips sortchips" aria-label="Sort">
+    <a class="chip${order === 'top' ? ' on' : ''}" href="${q('top')}">🔥 Most watched</a>
+    <a class="chip${order === 'latest' ? ' on' : ''}" href="${q('latest')}">🆕 Latest</a></nav>`));
   const avatars = h('<div class="avatars"></div>'); main.append(avatars);
   const grid = h('<div></div>'); main.append(grid);
-  mountGrid(grid, topicFeed(t, { mode }), { token });
+  mountGrid(grid, topicFeed(t, { mode, order }), { token });
   try {
     const chs = await activeChannels({ topics: [id] });
     if (!alive(token)) return;

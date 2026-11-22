@@ -1,6 +1,6 @@
 // Builds data/snapshot.json: resolved channel IDs + latest uploads of every curated
 // creator. Run daily by GitHub Actions so the app paints instantly without API calls.
-// Quota cost ≈ 1 unit per handle + 2 units per channel (~170 units/day).
+// Quota cost ≈ 1 unit per handle + 2 units per channel for uploads + 2–8 per channel for top videos (~400–700 units/day).
 import { writeFile, mkdir } from 'node:fs/promises';
 import { CHANNELS } from '../js/catalog.js';
 
@@ -66,8 +66,46 @@ await pool(channels, 6, async (ch) => {
   } catch (e) { console.warn('uploads failed', ch.key, e.message); }
 });
 
+// ── Most-watched videos per creator (for "top first" ordering and daily picks).
+// 1) YouTube's auto "popular uploads" playlist (UULP + channel suffix) — ~2 units.
+// 2) Fallback: the last 200 uploads sorted by views — ~8 units. Either way: cheap.
+const TOP_PER_CHANNEL = 25;
+const mapVideo = (x) => ({
+  id: x.id, title: x.snippet.title, channelId: x.snippet.channelId, channelTitle: x.snippet.channelTitle,
+  publishedAt: x.snippet.publishedAt, duration: isoDur(x.contentDetails?.duration), views: +x.statistics?.viewCount || 0,
+  live: x.snippet.liveBroadcastContent !== 'none',
+});
+async function detail(ids) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    const v = await get('videos', { part: 'snippet,contentDetails,statistics', id: ids.slice(i, i + 50).join(','), maxResults: 50 });
+    out.push(...(v.items || []).map(mapVideo));
+  }
+  return out.filter((x) => x.duration > 0 && !x.live).map(({ live, ...rest }) => rest);
+}
+async function playlistIds(playlistId, pages) {
+  const ids = []; let pageToken;
+  for (let p = 0; p < pages; p++) {
+    const pl = await get('playlistItems', { part: 'contentDetails', playlistId, maxResults: 50, ...(pageToken ? { pageToken } : {}) });
+    ids.push(...(pl.items || []).map((i) => i.contentDetails?.videoId).filter(Boolean));
+    pageToken = pl.nextPageToken; if (!pageToken) break;
+  }
+  return ids;
+}
+const top = {};
+let viaPopular = 0, viaUploads = 0;
+await pool(channels, 6, async (ch) => {
+  try {
+    let list = [];
+    try { list = await detail(await playlistIds('UULP' + ch.channelId.slice(2), 1)); if (list.length) viaPopular++; } catch { /* no popular playlist */ }
+    if (list.length < 5) { list = await detail(await playlistIds(ch.uploads, 4)); viaUploads++; }
+    top[ch.channelId] = list.sort((a, b) => b.views - a.views).slice(0, TOP_PER_CHANNEL);
+  } catch (e) { console.warn('top failed', ch.key, e.message); }
+});
+console.log(`top lists: ${Object.keys(top).length} channels (${viaPopular} via popular playlist, ${viaUploads} via uploads)`);
+
 await mkdir(new URL('../data/', import.meta.url), { recursive: true });
-const out = { v: 1, generatedAt: new Date().toISOString(), channels, videos };
+const out = { v: 2, generatedAt: new Date().toISOString(), channels, videos, top };
 await writeFile(new URL('../data/snapshot.json', import.meta.url), JSON.stringify(out));
 const total = Object.values(videos).reduce((n, l) => n + l.length, 0);
 console.log(`snapshot: ${channels.length}/${CHANNELS.length} channels, ${total} videos`);

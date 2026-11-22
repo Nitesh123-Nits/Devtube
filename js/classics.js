@@ -627,3 +627,22 @@ export const PAPERS = [
 ].map((x) => shelf('papers', x));
 
 export const CLASSIC_MAP = Object.fromEntries([...CLASSICS, ...PAPERS].map((x) => [x.key, x]));
+
+// Which curated must-reads to pin at the top of each live blog category (rotated daily).
+const ALL_CLASSICS = CLASSICS.map((x) => x.key);
+const p = (...ids) => ids.map((i) => 'paper:' + i);
+const c = (...ids) => ids.map((i) => 'classic:' + i);
+export const CURATED_FOR = {
+  foryou: [...ALL_CLASSICS, ...PAPERS.map((x) => x.key)],
+  java: [...c('hystrix', 'discord-rust', 'timeouts-retries', 'backoff-jitter', 'cascading-failures'), ...p('tail-at-scale')],
+  spring: c('hystrix', 'idempotent-retries', 'stripe-idempotency', 'airbnb-double-payments', 'timeouts-retries', 'fowler-microservices'),
+  backend: c('stripe-idempotency', 'airbnb-double-payments', 'timeouts-retries', 'idempotent-retries', 'fowler-microservices', 'uber-doma', 'shopify-modular-monolith', 'cascading-failures'),
+  sysdesign: [...c('instagram-ids', 'twitter-snowflake', 'discord-billions', 'discord-trillions', 'shopify-pods', 'shuffle-sharding', 'figma-multiplayer', 'uber-schemaless'), ...p('dynamo', 'gfs', 'bigtable', 'spanner', 'tail-at-scale')],
+  lld: c('shopify-modular-monolith', 'fowler-microservices', 'uber-doma', 'figma-multiplayer'),
+  distributed: [...c('the-log', 'eventually-consistent', 'uber-schemaless', 'uber-postgres-mysql'), ...p('lamport-clocks', 'flp', 'cap', 'paxos', 'raft', 'zookeeper', 'kafka', 'cassandra', 'dynamo', 'chubby', 'aurora')],
+  devops: [...c('simian-army', 'cascading-failures', 'slack-2021', 's3-2017', 'meta-2021', 'cloudflare-2019'), ...p('borg')],
+  security: c('cloudflare-2019', 'gitlab-2017', 'meta-2021', 's3-2017'),
+  eng: ALL_CLASSICS,
+  news: c('cloudflare-2019', 's3-2017', 'gitlab-2017', 'meta-2021', 'slack-2021'),
+  career: c('fowler-microservices', 'cascading-failures', 'the-log', 'eventually-consistent', 'simian-army'),
+};
