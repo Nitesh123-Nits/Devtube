@@ -94,7 +94,7 @@ class SearchSource {
 const PROMO = /\b(announcement|announcing|course launch|live course|launching|giveaway|trailer|enrol+(ment)?|admissions?|discount|sale|offer|webinar|bootcamp|cohort|join (us|now|my)|channel update|q ?& ?a|ama|live stream|livestream|reaction|vlog|unboxing|setup tour|day in the life|merch)\b/i;
 const TOPIC_WORDS = {
   java: /\b(java|jvm|jdk|spring|hibernate|jpa|maven|gradle|kotlin|junit|virtual threads?|concurrency|multithreading|streams?)\b/i,
-  hld: /\b(system design|design (a|an|the)|architecture|scal(e|able|ability|ing)|distributed|load balanc|cach(e|ing)|interview|high level)\b/i,
+  hld: /\b(system design|design (a|an|the)|architecture|scal(e|able|ability|ing)|distributed|load balanc|cach(e|ing)|high level|hld)\b/i,
   lld: /\b(lld|low level|design patterns?|oop|object oriented|solid|class diagram|machine coding|clean code|refactor)/i,
   dist: /\b(distributed|consensus|raft|paxos|replication|partition|sharding|cap theorem|consistency|kafka|clocks?|fault toleran)/i,
   micro: /\b(microservices?|architecture|api|event[- ]driven|domain[- ]driven|ddd|monolith|saga|cqrs|grpc|rest)\b/i,
