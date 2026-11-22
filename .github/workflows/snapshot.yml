@@ -34,4 +34,5 @@ jobs:
           git add data/snapshot.json
           git diff --cached --quiet && echo "No changes" && exit 0
           git commit -m "chore: refresh video snapshot"
+          git pull --rebase origin main
           git push
