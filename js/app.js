@@ -6,7 +6,8 @@ import { Feed, channelSource, activeChannels, channels, invalidateChannels, topi
 import { openPlayer, closePlayer, createPlayer } from './player.js';
 import { CombinedSearchFeed, quickMatches, warmIndex } from './search.js';
 import { h, esc, icon, videoCard, skeletons, infinite, toast, fmtTime, fmtMinutes, timeAgo } from './ui.js';
-import { BLOG_CATS, catById, BlogFeed, cachedFirst, saveFirst, loadArticle, sanitize, blogSaved, blogRead, recall, remember } from './blogs.js';
+import { CLASSICS, PAPERS, CLASSIC_GROUPS, CLASSIC_MAP } from './classics.js';
+import { BLOG_CATS, catById as feedCats, BlogFeed, cachedFirst, saveFirst, loadArticle, sanitize, blogSaved, blogRead, recall, remember } from './blogs.js';
 
 const main = document.getElementById('main');
 let teardown = [];            // cleanup fns for the current view
@@ -135,6 +136,11 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ───────────────────────────── blogs
+const SHELVES = {
+  classics: { id: 'classics', name: 'Must-Read Classics', icon: '🏛️', color: '#C084FC', blurb: 'The engineering posts and postmortems every backend developer should read — with the key lessons from each' },
+  papers: { id: 'papers', name: 'Paper Summaries', icon: '📜', color: '#F472B6', blurb: 'The landmark papers behind scalable, distributed, resilient systems — summarised so you don’t have to read the PDFs' },
+};
+const catById = { ...feedCats, ...SHELVES };
 const favicon = (u) => { try { return `https://www.google.com/s2/favicons?domain=${new URL(u).hostname}&sz=64`; } catch { return ''; } };
 function blogCard(it) {
   const c = catById[it.cat] || {};
@@ -146,7 +152,7 @@ function blogCard(it) {
   ].filter(Boolean).join('<i>·</i>');
   return `<article class="bcard${blogRead.has(it.key) ? ' read' : ''}" data-bkey="${esc(it.key)}" tabindex="0" style="--c:${c.color || 'var(--accent)'}">
     <div class="b-main">
-      <p class="b-src mono"><img src="${esc(favicon(it.url))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"><span>${esc(it.source)}</span><i>·</i><span>${timeAgo(it.date)}</span></p>
+      <p class="b-src mono">${it.kind === 'paper' ? '<span class="b-paper">📜</span>' : `<img src="${esc(favicon(it.url))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`}<span>${esc(it.source)}</span><i>·</i><span>${it.year || timeAgo(it.date)}</span></p>
       <h3>${esc(it.title)}</h3>
       ${it.summary ? `<p class="b-sum">${esc(it.summary)}</p>` : ''}
       ${meta ? `<p class="b-meta mono">${meta}</p>` : ''}
@@ -165,13 +171,14 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.
 function viewBlogs({ token, params }) {
   const want = params.get('c');
   const catId = catById[want] || want === 'saved' ? want : 'foryou';
+  if (SHELVES[catId]) return viewShelf(catId);
   const cat = catById[catId];
   main.append(h(`<header class="page-h"><h1>${icon('blog')} Blogs</h1>
     <span class="b-upd mono dim small"></span>
     <button class="btn-ghost sm b-refresh" type="button">↻ Refresh</button>
     <p class="dim">${catId === 'saved' ? 'Articles you saved to read later.' : esc(cat.blurb) + ' — fresh posts keep coming as you scroll.'}</p></header>`));
   main.append(h(`<nav class="chips b-chips" aria-label="Blog categories">
-    ${BLOG_CATS.map((c) => `<a class="chip${c.id === catId ? ' on' : ''}" href="#/blogs?c=${c.id}" style="--c:${c.color}"><span>${c.icon}</span>${c.name}</a>`).join('')}
+    ${[BLOG_CATS[0], SHELVES.classics, SHELVES.papers, ...BLOG_CATS.slice(1)].map((c) => `<a class="chip${c.id === catId ? ' on' : ''}" href="#/blogs?c=${c.id}" style="--c:${c.color}"><span>${c.icon}</span>${c.name}</a>`).join('')}
     <a class="chip${catId === 'saved' ? ' on' : ''}" href="#/blogs?c=saved">${icon('bookmark')}Saved</a></nav>`));
   main.querySelector('.b-chips .on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   const pill = h('<button class="b-newpill" type="button" hidden></button>'); main.append(pill);
@@ -240,12 +247,33 @@ function viewBlogs({ token, params }) {
     return true;
   }));
 }
+// The fixed shelves: curated classics (grouped) and DevTube's own paper summaries (oldest first).
+function viewShelf(catId) {
+  const shelf = SHELVES[catId];
+  main.append(h(`<header class="page-h"><h1>${icon('blog')} Blogs</h1><p class="dim">${esc(shelf.blurb)}.</p></header>`));
+  main.append(h(`<nav class="chips b-chips" aria-label="Blog categories">
+    ${[BLOG_CATS[0], SHELVES.classics, SHELVES.papers, ...BLOG_CATS.slice(1)].map((c) => `<a class="chip${c.id === catId ? ' on' : ''}" href="#/blogs?c=${c.id}" style="--c:${c.color}"><span>${c.icon}</span>${c.name}</a>`).join('')}
+    <a class="chip" href="#/blogs?c=saved">${icon('bookmark')}Saved</a></nav>`));
+  main.querySelector('.b-chips .on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const done = (list) => list.filter((x) => blogRead.has(x.key)).length;
+  if (catId === 'classics') {
+    main.append(h(`<p class="b-progress mono dim small">${done(CLASSICS)} of ${CLASSICS.length} read</p>`));
+    CLASSIC_GROUPS.forEach((g) => {
+      const items = CLASSICS.filter((c) => c.group === g);
+      main.append(h(`<section class="b-group"><h2 class="b-gh">${esc(g)} <span class="mono dim small">${items.length}</span></h2><div class="blist">${items.map(blogCard).join('')}</div></section>`));
+    });
+  } else {
+    const items = [...PAPERS].sort((a, b) => a.year - b.year);
+    main.append(h(`<p class="b-progress mono dim small">${done(items)} of ${items.length} read · each summary takes about 2 minutes</p>`));
+    main.append(h(`<div class="blist">${items.map(blogCard).join('')}</div>`));
+  }
+}
 const cacheBust = (catId) => { try { localStorage.removeItem('devtube:c:blogs:' + catId); } catch {} };
 const blogSkeletons = (n) => Array.from({ length: n }, () => '<div class="bcard sk"><div class="b-main"><i></i><i></i><i></i></div></div>').join('');
 
 async function viewRead({ token, params }) {
   const key = params.get('k') || '';
-  const it = recall(key) || blogSaved.all().find((x) => x.key === key);
+  const it = CLASSIC_MAP[key] || recall(key) || blogSaved.all().find((x) => x.key === key);
   const back = () => (window.history.length > 1 ? window.history.back() : (location.hash = '#/blogs'));
   if (!it) {
     main.append(h(`<div class="empty"><div class="empty-ic">${icon('blog')}</div><h3>This article isn’t loaded any more</h3><p class="dim">Open it again from the Blogs list.</p><a class="btn-ghost" href="#/blogs">Go to Blogs</a></div>`));
@@ -256,10 +284,10 @@ async function viewRead({ token, params }) {
   const art = h(`<article class="reader" style="--c:${c.color || 'var(--accent)'}">
     <div class="r-top"><button class="btn-ghost sm r-back" type="button">${icon('back')} Back</button>
       <span class="mono dim small">${c.icon || ''} ${esc(c.name || 'Blogs')}</span></div>
-    <p class="b-src mono"><img src="${esc(favicon(it.url))}" alt="" referrerpolicy="no-referrer" onerror="this.remove()"><span>${esc(it.source)}</span><i>·</i><span>${timeAgo(it.date)}</span>${it.author ? `<i>·</i><span>${esc(it.author)}</span>` : ''}${it.mins ? `<i>·</i><span>${it.mins} min read</span>` : ''}</p>
+    <p class="b-src mono"><img src="${esc(favicon(it.url))}" alt="" referrerpolicy="no-referrer" onerror="this.remove()"><span>${esc(it.source)}</span><i>·</i><span>${it.year || timeAgo(it.date)}</span>${it.author ? `<i>·</i><span>${esc(it.author)}</span>` : ''}${it.mins ? `<i>·</i><span>${it.mins} min read</span>` : ''}</p>
     <h1>${esc(it.title)}</h1>
     <div class="r-actions">
-      <a class="btn-accent" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">Read on site ${icon('external')}</a>
+      <a class="btn-accent" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${esc(it.cta || 'Read on site')} ${icon('external')}</a>
       ${it.discuss ? `<a class="btn-ghost" href="${esc(it.discuss)}" target="_blank" rel="noopener noreferrer">💬 ${it.comments || ''} comments</a>` : ''}
       <button class="btn-ghost r-save" type="button">${icon('bookmark')} <span></span></button>
       <button class="btn-ghost r-share" type="button">${icon('share')} Share</button>
@@ -278,6 +306,7 @@ async function viewRead({ token, params }) {
   });
 
   const body = art.querySelector('.r-body');
+  if (it.kind === 'classic' || it.kind === 'paper') { body.innerHTML = it.body; return; } // DevTube's own trusted content
   if (it.kind === 'gha') {
     body.innerHTML = `${it.severity ? `<p><span class="sev sev-${esc(it.severity)}">${esc(it.severity)} severity</span></p>` : ''}
       ${it.tags?.length ? `<p><b>Affected:</b> ${it.tags.map((t) => `<code>${esc(t)}</code>`).join(' ')}</p>` : ''}

@@ -506,3 +506,13 @@ body[data-view="reels"] main { padding: 0; }
   .b-chips { top: var(--top); }
   .nav a span { white-space: nowrap; }
 }
+/* fixed shelves */
+.b-progress { margin: -6px 0 14px; }
+.b-group { margin-bottom: 26px; }
+.b-gh { font-size: 1.1rem; margin: 0 0 10px; display: flex; align-items: baseline; gap: 8px; }
+.b-paper { font-size: .9rem; line-height: 1; }
+.r-lede { font-size: 1.15rem; line-height: 1.6; color: var(--meta); border-left: 3px solid var(--c); padding-left: 14px; }
+.r-body ul li { margin-bottom: .45em; }
+.r-src { margin-top: 2em; font-size: .82rem; color: var(--dim); }
+.reader .b-src { flex-wrap: wrap; row-gap: 4px; }
+.reader .b-src span:first-of-type { overflow: visible; white-space: normal; }
