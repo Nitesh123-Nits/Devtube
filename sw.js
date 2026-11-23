@@ -1,8 +1,9 @@
 // DevTube service worker: offline app shell + cached thumbnails & fonts.
-const VERSION = 'devtube-v1.18.0';
+importScripts('./js/engage-sw.js');   // daily-reminder notifications
+const VERSION = 'devtube-v1.19.0';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
-  './js/app.js', './js/api.js', './js/feed.js', './js/player.js', './js/store.js', './js/ui.js', './js/catalog.js', './js/memes.js', './js/facts.js', './js/meme-sources.js', './js/blogs.js', './js/classics.js', './js/md.js', './js/accent.js',
+  './js/app.js', './js/api.js', './js/feed.js', './js/player.js', './js/store.js', './js/ui.js', './js/catalog.js', './js/memes.js', './js/facts.js', './js/meme-sources.js', './js/blogs.js', './js/classics.js', './js/md.js', './js/accent.js', './js/engage.js', './js/engage-sw.js',
   './icons/icon-192.png', './icons/icon-512.png',
 ];
 const RUNTIME = 'devtube-runtime';

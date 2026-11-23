@@ -301,6 +301,7 @@ async function viewRead({ token, params }) {
     return;
   }
   blogRead.mark(it.key);
+  setTimeout(() => { if (alive(token)) window.Engage?.log('read', 10, 'read:' + it.key, 'Article read'); }, 20000);
   const c = catById[it.cat] || {};
   const art = h(`<article class="reader" style="--c:${c.color || 'var(--accent)'}">
     <div class="r-top"><button class="btn-ghost sm r-back" type="button">${icon('back')} Back</button>
@@ -1094,6 +1095,20 @@ document.getElementById('theme-btn')?.addEventListener('click', () => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   if (document.body.dataset.view === 'home' && main.dataset.day && +main.dataset.day !== dayNum()) { lastKey = ''; route(); }
+});
+
+// Daily habit layer: streak, XP goal, reminders (see js/engage.js)
+window.Engage?.init({
+  key: 'devtube:engage', app: 'DevTube', url: './#/home', icon: 'icons/icon-192.png',
+  mountChip: (btn) => document.querySelector('.top-actions')?.prepend(btn),
+  nextUp() {
+    const picks = [...CLASSIC_GROUPS.map((g) => dailyPick(CLASSICS.filter((x) => x.group === g), 'home:' + g)[0]), dailyPick(PAPERS, 'home:papers')[0]]
+      .filter((it) => it && !blogRead.has(it.key));
+    if (picks.length) { const it = picks[0]; return { text: `Read “${it.title}”`, href: `#/read?k=${encodeURIComponent(it.key)}` }; }
+    const v = continueWatching()[0];
+    if (v) return { text: `Continue “${v.title}”`, go: () => openPlayer(v, []) };
+    return { text: 'Watch today’s must-watch', href: '#/home' };
+  },
 });
 
 // install prompt

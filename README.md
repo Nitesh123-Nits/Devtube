@@ -63,3 +63,9 @@ sw.js                 service worker
 ```
 
 When you deploy changes, bump `VERSION` in `sw.js` so installed apps fetch the new files.
+
+## Daily habit: streak, XP goal and reminders
+
+`js/engage.js` adds a Duolingo-style layer: a streak chip in the top bar, a daily XP goal, streak freezes (earn one every 7 days), levels, an in-app reminder banner and optional notifications. Reading a Classic/Paper (10 XP after 20 s) and watching (1 XP per 30 s, capped) earn XP. Tap the flame to set the goal and reminder time, enable notifications, or add a daily calendar reminder (.ics).
+
+Notifications are local, with no server. They fire while the app is open or installed, and on Android Chrome the installed app can also nudge in the background (`js/engage-sw.js`, Periodic Background Sync, best effort). The calendar reminder is the reliable option.
