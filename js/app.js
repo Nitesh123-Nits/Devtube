@@ -10,7 +10,7 @@ import { renderMd } from './md.js';
 import { ACCENTS, DEFAULT_ACCENT, getAccent, applyAccent, resetAccent, restoreAccent } from './accent.js';
 restoreAccent(); // saved theme colour, applied as soon as the app starts
 import { MemeFeed, memeSaved } from './memes.js';
-import { FACTS, FACT_CATS, factOfDay, onThisDay, factSaved } from './facts.js';
+import { FACTS, FACT_CATS, factOfDay, onThisDay, factSaved, drillGenerator } from './facts.js';
 import { BLOG_CATS, catById as feedCats, BlogFeed, cachedFirst, saveFirst, loadArticle, sanitize, blogSaved, blogRead, recall, remember } from './blogs.js';
 
 const main = document.getElementById('main');
@@ -391,7 +391,7 @@ function viewHome({ token }) {
   const fod = factOfDay();
   main.append(h(`<a class="dyk" href="#/facts" style="--c:${factCat[fod.cat].color}">
     <span class="dyk-ic">${icon('bulb')}</span>
-    <span><small class="mono">${fod.myth ? 'myth busted' : 'did you know?'} · ${factCat[fod.cat].name}</small><b>${esc(fod.myth ? `“${fod.myth}” — ${fod.text}` : fod.text)}</b></span>
+    <span><small class="mono">${fod.myth ? 'myth busted' : 'did you know?'} · ${factCat[fod.cat].name}</small><b>${esc(fod.myth ? `“${fod.myth}” — ${fod.text}` : fod.title ? `${fod.title}: ${fod.text}` : fod.text)}</b></span>
     <span class="mono accent">more →</span></a>`));
   main.append(h(`<a class="reel-teaser blog-teaser" href="#/blogs">
       <span class="rt-ic">${icon('blog')}</span>
@@ -744,9 +744,15 @@ function viewMemes({ token, params }) {
 // ── Facts: tech / CS and math facts, fact of the day, on this day in tech
 const factCat = Object.fromEntries(FACT_CATS.map((c) => [c.id, c]));
 const factCard = (f, big = false) => `
-  <article class="fact ${big ? 'big' : ''}" data-fid="${f.id}" style="--c:${factCat[f.cat].color}">
+  <article class="fact ${big ? 'big' : ''} f-${f.cat}" data-fid="${f.id}" style="--c:${factCat[f.cat].color}">
     <span class="fact-cat mono">${factCat[f.cat].icon} ${factCat[f.cat].name}</span>
-    ${f.myth ? `<p class="myth-line"><b>❌ Myth</b> ${esc(f.myth)}</p><p class="real-line"><b>✅ Reality</b> ${esc(f.text)}</p>` : `<p>${esc(f.text)}</p>`}
+    ${f.title ? `<h3 class="fact-title">${esc(f.title)}</h3>` : ''}
+    ${f.myth ? `<p class="myth-line"><b>❌ Myth</b> ${esc(f.myth)}</p><p class="real-line"><b>✅ Reality</b> ${esc(f.text)}</p>`
+      : f.cat === 'law' ? `<blockquote>${esc(f.text)}</blockquote>`
+      : f.cat === 'challenge' ? `<p><b class="lbl">Why it’s hard</b>${esc(f.text)}</p>`
+      : f.steps ? `<ol class="calc mono">${f.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol><p class="calc-res">→ ${esc(f.text)}</p>`
+      : `<p>${esc(f.text)}</p>`}
+    ${f.note ? `<p class="fact-note"><b class="lbl">${esc(f.noteLabel)}</b>${esc(f.note)}</p>` : ''}
     <div class="fact-foot">
       <a class="mono small" href="${f.src}" target="_blank" rel="noopener">learn more ↗</a>
       <span class="meme-acts">
@@ -756,23 +762,49 @@ const factCard = (f, big = false) => `
     </div>
   </article>`;
 
+const drillCard = (d) => `
+  <article class="fact f-drill" style="--c:${factCat.cap.color}">
+    <span class="fact-cat mono">🎯 Capacity drill · ${esc(d.title)}</span>
+    <p class="drill-q">${esc(d.q)}</p>
+    <details class="drill-a"><summary class="mono">show worked answer</summary>
+      <ol class="calc mono">${d.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+      <p class="calc-res">→ ${esc(d.a)}</p>
+    </details>
+  </article>`;
+
+const factShareText = (f) => f.myth ? `Myth: ${f.myth}\nReality: ${f.text}`
+  : f.title ? `${f.title}: ${f.text}${f.steps ? '\n' + f.steps.join('\n') : ''}`
+  : `Did you know? ${f.text}`;
+
 function bindFacts(el) {
   el.addEventListener('click', async (e) => {
     const card = e.target.closest('[data-fid]'); if (!card) return;
     const f = FACTS.find((x) => x.id === card.dataset.fid); if (!f) return;
-    if (e.target.closest('[data-fsave]')) { const on = factSaved.toggle(f.id); e.target.closest('button').classList.toggle('on', on); toast(on ? 'Fact saved' : 'Removed'); }
+    if (e.target.closest('[data-fsave]')) { const on = factSaved.toggle(f.id); e.target.closest('button').classList.toggle('on', on); toast(on ? 'Saved' : 'Removed'); }
     if (e.target.closest('[data-fshare]')) {
-      const text = f.myth ? `Myth: ${f.myth}\nReality: ${f.text}` : `Did you know? ${f.text}`;
-      try { navigator.share ? await navigator.share({ text, url: f.src }) : (await navigator.clipboard.writeText(text + ' ' + f.src), toast('Copied')); } catch {}
+      const text = factShareText(f);
+      try { navigator.share ? await navigator.share({ text, url: f.src }) : (await navigator.clipboard.writeText(text + '\n' + f.src), toast('Copied')); } catch {}
     }
   });
+}
+
+function seededShuffle(list, salt) {
+  let seed = Number(new Date().toISOString().slice(0, 10).replace(/-/g, '')) + salt;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  return list.map((f) => [rnd(), f]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+}
+// mix categories evenly: one from each in turn
+function interleave(lists) {
+  const out = [], q = lists.map((l) => [...l]);
+  while (q.some((l) => l.length)) q.forEach((l) => l.length && out.push(l.shift()));
+  return out;
 }
 
 function viewFacts({ token, params }) {
   const tab = [...FACT_CATS.map((c) => c.id), 'today', 'saved'].includes(params.get('t')) ? params.get('t') : 'all';
   main.append(h(`<header class="page-h"><h1>${icon('bulb')} Facts</h1>
-    <p class="dim">Software engineering only: programming lore, distributed systems, the math behind system design, and myths that refuse to die.</p></header>`));
-  main.append(h(`<div class="tabs">${[['all', 'All'], ...FACT_CATS.map((c) => [c.id, `${c.icon} ${c.short}`]), ['today', '📅 On this day'], ['saved', 'Saved']]
+    <p class="dim">The physics of software: laws, the math and numbers behind system design, distributed-systems truths, myths that bite, and the hardest problems engineers face.</p></header>`));
+  main.append(h(`<div class="tabs">${[['all', '♾️ All'], ...FACT_CATS.map((c) => [c.id, `${c.icon} ${c.short}`]), ['today', '📅 On this day'], ['saved', 'Saved']]
     .map(([k, n]) => `<a class="${tab === k ? 'on' : ''}" href="#/facts${k === 'all' ? '' : '?t=' + k}">${n}</a>`).join('')}</div>`));
   const wrap = h('<div></div>'); main.append(wrap); bindFacts(wrap);
 
@@ -789,27 +821,48 @@ function viewFacts({ token, params }) {
     return;
   }
   if (tab === 'saved') {
-    const ids = factSaved.ids(); const list = ids.map((id) => FACTS.find((f) => f.id === id)).filter(Boolean);
+    const list = factSaved.ids().map((id) => FACTS.find((f) => f.id === id)).filter(Boolean);
     wrap.innerHTML = list.length ? `<div class="fact-grid">${list.map((f) => factCard(f)).join('')}</div>`
-      : `<div class="empty"><div class="empty-ic">${icon('bulb')}</div><h3>No saved facts yet</h3><p class="dim">Tap the bookmark on a fact to keep it here.</p></div>`;
+      : `<div class="empty"><div class="empty-ic">${icon('bulb')}</div><h3>Nothing saved yet</h3><p class="dim">Tap the bookmark on any card to keep it here.</p></div>`;
     return;
   }
+
+  // Build the stream: curated cards first, then (All / Capacity) endless generated drills.
   const today = factOfDay();
-  let list = FACTS.filter((f) => tab === 'all' || f.cat === tab);
-  // daily order: shuffled with today's seed
-  let seed = Number(new Date().toISOString().slice(0, 10).replace(/-/g, '')) + tab.length;
-  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
-  list = list.map((f) => [rnd(), f]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
-  if (tab === 'all') list = list.filter((f) => f.id !== today.id);
+  let stream;
+  if (tab === 'all') stream = interleave(FACT_CATS.map((c, i) => seededShuffle(FACTS.filter((f) => f.cat === c.id && f.id !== today.id), i + 1)));
+  else stream = seededShuffle(FACTS.filter((f) => f.cat === tab), tab.length);
+  const endless = tab === 'all' || tab === 'cap';
+  const nextDrill = drillGenerator(Number(new Date().toISOString().slice(0, 10).replace(/-/g, '')) + tab.length);
+  const cat = factCat[tab];
   wrap.innerHTML = `
     ${tab === 'all' ? `<section class="fact-hero"><div class="row-h"><h2>✨ Fact of the day</h2>
-      <button class="btn-ghost sm" data-shuffle>🎲 Random fact</button></div><div class="fh-slot">${factCard(today, true)}</div></section>` : ''}
-    <div class="row-h"><h2>${tab === 'all' ? 'More facts' : factCat[tab].icon + ' ' + factCat[tab].name}</h2><span class="mono dim small">${list.length} facts</span></div>
-    <div class="fact-grid">${list.map((f) => factCard(f)).join('')}</div>`;
+      <button class="btn-ghost sm" data-shuffle>🎲 Random</button></div><div class="fh-slot">${factCard(today, true)}</div></section>` : ''}
+    <div class="row-h"><h2>${tab === 'all' ? 'Keep scrolling — it never ends' : cat.icon + ' ' + cat.name}</h2>
+      <span class="mono dim small">${stream.length} cards${endless ? ' + endless drills' : ''}</span></div>
+    ${tab === 'cap' ? '<p class="mono dim small cap-tip">Worked examples first, then fresh practice drills with random numbers — try before you reveal the answer.</p>' : ''}
+    <div class="fact-grid"></div>`;
+  const grid = wrap.querySelector('.fact-grid');
   wrap.querySelector('[data-shuffle]')?.addEventListener('click', () => {
-    const f = FACTS[Math.floor(Math.random() * FACTS.length)];
-    wrap.querySelector('.fh-slot').innerHTML = factCard(f, true);
+    wrap.querySelector('.fh-slot').innerHTML = factCard(FACTS[Math.floor(Math.random() * FACTS.length)], true);
   });
+  let pos = 0, n = 0;
+  const sentinel = h('<div class="sentinel"><span class="spinner"></span></div>'); main.append(sentinel);
+  const load = async () => {
+    if (!alive(token)) return false;
+    const html = [];
+    for (let k = 0; k < 12; k++) {
+      n++;
+      if (pos < stream.length && !(tab === 'all' && pos > 24 && n % 4 === 0)) html.push(factCard(stream[pos++]));
+      else if (endless) html.push(drillCard(nextDrill()));
+      else break;
+    }
+    grid.insertAdjacentHTML('beforeend', html.join(''));
+    if (!endless && pos >= stream.length) { sentinel.innerHTML = '<span class="mono dim small">// that’s every card in this section — try ♾️ All for endless drills</span>'; return false; }
+    return true;
+  };
+  teardown.push(infinite(sentinel, load));
+  teardown.push(() => sentinel.remove());
 }
 
 function viewLibrary() {
