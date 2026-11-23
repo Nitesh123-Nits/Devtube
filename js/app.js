@@ -391,7 +391,7 @@ function viewHome({ token }) {
   const fod = factOfDay();
   main.append(h(`<a class="dyk" href="#/facts" style="--c:${factCat[fod.cat].color}">
     <span class="dyk-ic">${icon('bulb')}</span>
-    <span><small class="mono">did you know? · ${factCat[fod.cat].name}</small><b>${esc(fod.text)}</b></span>
+    <span><small class="mono">${fod.myth ? 'myth busted' : 'did you know?'} · ${factCat[fod.cat].name}</small><b>${esc(fod.myth ? `“${fod.myth}” — ${fod.text}` : fod.text)}</b></span>
     <span class="mono accent">more →</span></a>`));
   main.append(h(`<a class="reel-teaser blog-teaser" href="#/blogs">
       <span class="rt-ic">${icon('blog')}</span>
@@ -746,7 +746,7 @@ const factCat = Object.fromEntries(FACT_CATS.map((c) => [c.id, c]));
 const factCard = (f, big = false) => `
   <article class="fact ${big ? 'big' : ''}" data-fid="${f.id}" style="--c:${factCat[f.cat].color}">
     <span class="fact-cat mono">${factCat[f.cat].icon} ${factCat[f.cat].name}</span>
-    <p>${esc(f.text)}</p>
+    ${f.myth ? `<p class="myth-line"><b>❌ Myth</b> ${esc(f.myth)}</p><p class="real-line"><b>✅ Reality</b> ${esc(f.text)}</p>` : `<p>${esc(f.text)}</p>`}
     <div class="fact-foot">
       <a class="mono small" href="${f.src}" target="_blank" rel="noopener">learn more ↗</a>
       <span class="meme-acts">
@@ -762,29 +762,29 @@ function bindFacts(el) {
     const f = FACTS.find((x) => x.id === card.dataset.fid); if (!f) return;
     if (e.target.closest('[data-fsave]')) { const on = factSaved.toggle(f.id); e.target.closest('button').classList.toggle('on', on); toast(on ? 'Fact saved' : 'Removed'); }
     if (e.target.closest('[data-fshare]')) {
-      const text = `Did you know? ${f.text}`;
+      const text = f.myth ? `Myth: ${f.myth}\nReality: ${f.text}` : `Did you know? ${f.text}`;
       try { navigator.share ? await navigator.share({ text, url: f.src }) : (await navigator.clipboard.writeText(text + ' ' + f.src), toast('Copied')); } catch {}
     }
   });
 }
 
 function viewFacts({ token, params }) {
-  const tab = ['tech', 'math', 'today', 'saved'].includes(params.get('t')) ? params.get('t') : 'all';
+  const tab = [...FACT_CATS.map((c) => c.id), 'today', 'saved'].includes(params.get('t')) ? params.get('t') : 'all';
   main.append(h(`<header class="page-h"><h1>${icon('bulb')} Facts</h1>
-    <p class="dim">Surprising facts from computing history, computer science and mathematics.</p></header>`));
-  main.append(h(`<div class="tabs">${[['all', 'All'], ['tech', '💻 Tech & CS'], ['math', '🧮 Math'], ['today', '📅 On this day'], ['saved', 'Saved']]
+    <p class="dim">Software engineering only: programming lore, distributed systems, the math behind system design, and myths that refuse to die.</p></header>`));
+  main.append(h(`<div class="tabs">${[['all', 'All'], ...FACT_CATS.map((c) => [c.id, `${c.icon} ${c.short}`]), ['today', '📅 On this day'], ['saved', 'Saved']]
     .map(([k, n]) => `<a class="${tab === k ? 'on' : ''}" href="#/facts${k === 'all' ? '' : '?t=' + k}">${n}</a>`).join('')}</div>`));
   const wrap = h('<div></div>'); main.append(wrap); bindFacts(wrap);
 
   if (tab === 'today') {
     const d = new Date();
-    wrap.innerHTML = `<p class="mono dim small">${d.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })} in tech, computing & science · from Wikipedia</p><div class="otd">${skeletons(3)}</div>`;
+    wrap.innerHTML = `<p class="mono dim small">${d.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })} in computing & software history · from Wikipedia</p><div class="otd">${skeletons(3)}</div>`;
     onThisDay(d).then((list) => {
       if (!alive(token)) return;
       wrap.querySelector('.otd').innerHTML = list.map((e) => `
         <a class="otd-item" ${e.url ? `href="${e.url}" target="_blank" rel="noopener"` : ''}>
           <b class="mono">${e.year}</b><span>${esc(e.text)}</span></a>`).join('')
-        || '<div class="empty"><p class="dim">No tech events recorded for today. Check back tomorrow!</p></div>';
+        || '<div class="empty"><p class="dim">No computing events recorded for today. Check back tomorrow!</p></div>';
     }).catch(() => { if (alive(token)) wrap.querySelector('.otd').innerHTML = '<div class="empty"><p class="dim">Couldn’t reach Wikipedia right now. Try again later.</p></div>'; });
     return;
   }

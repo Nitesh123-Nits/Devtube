@@ -614,3 +614,8 @@ body[data-view="reels"] main { padding: 0; }
   .nav a .ic { width: 19px; height: 19px; }
   .dyk .accent { display: none; }
 }
+.fact .myth-line { flex: none; color: var(--dim); font-style: italic; }
+.fact .myth-line b, .fact .real-line b { display: block; text-decoration: none; font: 600 .7rem var(--f-mono); letter-spacing: .02em; margin-bottom: 2px; }
+.fact .myth-line b { color: #F87171; font-style: normal; }
+.fact .real-line b { color: #34D399; }
+.fact.big .myth-line { font: 500 1rem/1.4 var(--f-body); }
