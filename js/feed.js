@@ -2,7 +2,7 @@
 // de-duplicated, round-robin, infinitely pageable stream.
 import { provider, isDevContent, hasKey, thumb } from './api.js';
 import { CHANNELS } from './catalog.js';
-import { follows, settings } from './store.js';
+import { follows, settings, history } from './store.js';
 
 // ── Daily snapshot (data/snapshot.json, built by a GitHub Action): resolved
 // channels + latest uploads, so first paint needs zero API calls.
@@ -218,19 +218,41 @@ export async function homeFeed({ order = 'top' } = {}) {
 export const dayKey = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 export function seeded(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 
+// Local calendar day number (changes at local midnight).
+export const dayNum = (d = new Date()) => Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 864e5);
+
+// Today's must-watch: one per topic. Stable all day, new every day, never repeats a recent
+// pick and skips videos you have already watched.
+const PICK_KEY = 'devtube:dailyPicks';
+function readPickLog() { try { return JSON.parse(localStorage.getItem(PICK_KEY)) || {}; } catch { return {}; } }
 export async function dailyPicks(topics) {
   const snap = await loadSnapshot();
+  const today = dayNum();
+  const log = readPickLog();                              // { days: { [dayNum]: { [topicId]: videoId } } }
+  const days = log.days || {};
+  const todays = days[today] || {};
+  const recent = new Set(Object.entries(days).filter(([d]) => +d < today && +d >= today - 30).flatMap(([, m]) => Object.values(m)));
+  const watched = new Set(history.all().map((v) => v.id));
   const used = new Set(), picks = [];
   for (const t of topics) {
     const chs = await activeChannels({ topics: [t.id], kind: 'video' });
     const all = chs.flatMap((c) => snapshotTop(snap, c.channelId)).filter((v) => !v.isShort && v.duration >= 4 * 60 && !used.has(v.id));
     let pool = all.filter((v) => goodTop(v, [t.id]));
     if (pool.length < 3) pool = all.filter((v) => goodTop(v)); // too strict for this topic: drop only promos
-    pool = pool.sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 30);
+    pool = pool.sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 40);
     if (!pool.length) continue;
-    const v = pool[seeded(dayKey() + ':' + t.id) % pool.length];
+    let v = pool.find((x) => x.id === todays[t.id]);       // keep today's pick stable all day
+    if (!v) {
+      const fresh = pool.filter((x) => !recent.has(x.id) && !watched.has(x.id));
+      const cand = fresh.length ? fresh : pool.filter((x) => !recent.has(x.id)).length ? pool.filter((x) => !recent.has(x.id)) : pool;
+      v = cand[(today + seeded(t.id)) % cand.length];
+      todays[t.id] = v.id;
+    }
     used.add(v.id); picks.push({ topic: t, video: v });
   }
+  days[today] = todays;
+  Object.keys(days).forEach((d) => { if (+d < today - 45) delete days[d]; });
+  try { localStorage.setItem(PICK_KEY, JSON.stringify({ days })); } catch {}
   return picks;
 }
 

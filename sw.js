@@ -1,5 +1,5 @@
 // DevTube service worker: offline app shell + cached thumbnails & fonts.
-const VERSION = 'devtube-v1.17.1';
+const VERSION = 'devtube-v1.18.0';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
   './js/app.js', './js/api.js', './js/feed.js', './js/player.js', './js/store.js', './js/ui.js', './js/catalog.js', './js/memes.js', './js/facts.js', './js/meme-sources.js', './js/blogs.js', './js/classics.js', './js/md.js', './js/accent.js',

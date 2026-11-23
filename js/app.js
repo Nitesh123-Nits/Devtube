@@ -2,7 +2,7 @@
 import { TOPICS, PODCAST_SHELVES, REEL_QUERIES } from './catalog.js';
 import { settings, saved, liked, history, progress, notes, stats, follows, cache, exportData, importData, onChange } from './store.js';
 import { provider, hasKey, thumb } from './api.js';
-import { Feed, channelSource, activeChannels, channels, invalidateChannels, topicFeed, homeFeed, reelsFeed, podcastFeed, dailyPicks, dayKey, seeded } from './feed.js';
+import { Feed, channelSource, activeChannels, channels, invalidateChannels, topicFeed, homeFeed, reelsFeed, podcastFeed, dailyPicks, dayKey, dayNum, seeded } from './feed.js';
 import { openPlayer, closePlayer, createPlayer } from './player.js';
 import { h, esc, icon, videoCard, skeletons, infinite, toast, fmtTime, fmtMinutes, timeAgo } from './ui.js';
 import { CLASSICS, PAPERS, CLASSIC_GROUPS, CLASSIC_MAP, CURATED_FOR } from './classics.js';
@@ -146,11 +146,14 @@ const SHELVES = {
   papers: { id: 'papers', name: 'Paper Summaries', icon: '', color: 'var(--accent)', blurb: 'The landmark papers behind scalable, distributed, resilient systems — summarised so you don’t have to read the PDFs' },
 };
 const catById = { ...feedCats, ...SHELVES };
-// Stable for the whole day, different every day.
+// Stable for the whole day, different every day: walks a fixed shuffled order one step per
+// day, so every item is shown once before anything repeats (never the same two days running).
 function dailyPick(list, salt, n = 1) {
-  const a = [...list]; let x = seeded(dayKey() + ':' + salt);
+  if (!list.length) return [];
+  const a = [...list]; let x = seeded(salt);
   for (let i = a.length - 1; i > 0; i--) { x = Math.imul(x ^ (x >>> 15), 2246822507) >>> 0; const j = x % (i + 1); [a[i], a[j]] = [a[j], a[i]]; }
-  return a.slice(0, n);
+  const start = (dayNum() * n) % a.length;
+  return Array.from({ length: Math.min(n, a.length) }, (_, k) => a[(start + k) % a.length]);
 }
 const favicon = (u) => { try { return `https://www.google.com/s2/favicons?domain=${new URL(u).hostname}&sz=64`; } catch { return ''; } };
 function blogCard(it) {
@@ -364,6 +367,7 @@ async function viewRead({ token, params }) {
 
 // ───────────────────────────── views
 function viewHome({ token }) {
+  main.dataset.day = dayNum();
   const s = settings.get();
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -1080,6 +1084,16 @@ document.getElementById('theme-btn')?.addEventListener('click', () => {
   try { localStorage.setItem('devtube:theme', next); } catch {}
   applyTheme(next);
   toast(next === 'light' ? 'Light mode' : 'Dark mode');
+});
+
+// New day while the app is open → re-render Home so today's picks change at midnight.
+(function scheduleMidnight() {
+  const now = new Date(), next = new Date(now); next.setHours(24, 0, 5, 0);
+  setTimeout(() => { if (document.body.dataset.view === 'home') { lastKey = ''; route(); } scheduleMidnight(); }, next - now);
+})();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (document.body.dataset.view === 'home' && main.dataset.day && +main.dataset.day !== dayNum()) { lastKey = ''; route(); }
 });
 
 // install prompt
