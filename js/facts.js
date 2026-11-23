@@ -3,13 +3,13 @@
 const W = (t) => 'https://en.wikipedia.org/wiki/' + t;
 
 export const FACT_CATS = [
-  { id: 'law', name: 'Laws of software', short: 'Laws', icon: '⚖️', color: '#F59E0B' },
-  { id: 'math', name: 'Math for engineers', short: 'Math', icon: '🧮', color: '#A78BFA' },
-  { id: 'cap', name: 'Capacity estimation', short: 'Capacity', icon: '📐', color: '#22D3EE' },
-  { id: 'dist', name: 'Distributed systems', short: 'Distributed', icon: '🕸️', color: '#34D399' },
-  { id: 'myth', name: 'Myths vs reality', short: 'Myths', icon: '🧨', color: '#F87171' },
-  { id: 'challenge', name: 'Hard problems', short: 'Challenges', icon: '🧗', color: '#FB923C' },
-  { id: 'dev', name: 'Software & programming', short: 'Software', icon: '💻', color: '#38BDF8' },
+  { id: 'law', name: 'Laws of software', short: 'Laws', icon: '', color: 'var(--accent)' },
+  { id: 'math', name: 'Math for engineers', short: 'Math', icon: '', color: 'var(--accent)' },
+  { id: 'cap', name: 'Capacity estimation', short: 'Capacity', icon: '', color: 'var(--accent)' },
+  { id: 'dist', name: 'Distributed systems', short: 'Distributed', icon: '', color: 'var(--accent)' },
+  { id: 'myth', name: 'Myths vs reality', short: 'Myths', icon: '', color: 'var(--accent)' },
+  { id: 'challenge', name: 'Hard problems', short: 'Challenges', icon: '', color: 'var(--accent)' },
+  { id: 'dev', name: 'Software & programming', short: 'Software', icon: '', color: 'var(--accent)' },
 ]
 
 // [cat, text, source]  — myths: [ 'myth', myth, reality, source ]

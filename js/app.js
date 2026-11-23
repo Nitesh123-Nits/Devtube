@@ -142,8 +142,8 @@ document.addEventListener('keydown', (e) => {
 
 // ───────────────────────────── blogs
 const SHELVES = {
-  classics: { id: 'classics', name: 'Must-Read Classics', icon: '🏛️', color: '#C084FC', blurb: 'The engineering posts and postmortems every backend developer should read — with the key lessons from each' },
-  papers: { id: 'papers', name: 'Paper Summaries', icon: '📜', color: '#F472B6', blurb: 'The landmark papers behind scalable, distributed, resilient systems — summarised so you don’t have to read the PDFs' },
+  classics: { id: 'classics', name: 'Must-Read Classics', icon: '', color: 'var(--accent)', blurb: 'The engineering posts and postmortems every backend developer should read — with the key lessons from each' },
+  papers: { id: 'papers', name: 'Paper Summaries', icon: '', color: 'var(--accent)', blurb: 'The landmark papers behind scalable, distributed, resilient systems — summarised so you don’t have to read the PDFs' },
 };
 const catById = { ...feedCats, ...SHELVES };
 // Stable for the whole day, different every day.
@@ -156,15 +156,15 @@ const favicon = (u) => { try { return `https://www.google.com/s2/favicons?domain
 function blogCard(it) {
   const c = catById[it.cat] || {};
   const meta = [
-    it.badge ? `<span class="b-top">🔥 ${esc(it.badge)}</span>` : '',
+    it.badge ? `<span class="b-top">${esc(it.badge)}</span>` : '',
     it.severity ? `<span class="sev sev-${esc(it.severity)}">${esc(it.severity)}</span>` : '',
     it.mins ? `${it.mins} min read` : '',
-    it.score ? `▲ ${it.score}` : '', it.comments ? `💬 ${it.comments}` : '',
+    it.score ? `▲ ${it.score}` : '', it.comments ? ` ${it.comments}` : '',
     ...(it.tags || []).slice(0, 3).map((t) => `#${esc(String(t).toLowerCase().replace(/\s+/g, ''))}`),
   ].filter(Boolean).join('<i>·</i>');
   return `<article class="bcard${blogRead.has(it.key) ? ' read' : ''}" data-bkey="${esc(it.key)}" tabindex="0" style="--c:${c.color || 'var(--accent)'}">
     <div class="b-main">
-      <p class="b-src mono">${it.kind === 'paper' ? '<span class="b-paper">📜</span>' : `<img src="${esc(favicon(it.url))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`}<span>${esc(it.source)}</span><i>·</i><span>${it.year || timeAgo(it.date)}</span></p>
+      <p class="b-src mono">${it.kind === 'paper' ? '<span class="b-paper"></span>' : `<img src="${esc(favicon(it.url))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`}<span>${esc(it.source)}</span><i>·</i><span>${it.year || timeAgo(it.date)}</span></p>
       <h3>${esc(it.title)}</h3>
       ${it.summary ? `<p class="b-sum">${esc(it.summary)}</p>` : ''}
       ${meta ? `<p class="b-meta mono">${meta}</p>` : ''}
@@ -207,9 +207,9 @@ function viewBlogs({ token, params }) {
 
   const picks = dailyPick(CURATED_FOR[catId] || [], 'blogs:' + catId, 3).map((k) => CLASSIC_MAP[k]).filter(Boolean);
   if (picks.length) {
-    list.before(h(`<section class="b-must"><div class="row-h"><h2>⭐ Must-read ${catId === 'foryou' ? 'today' : 'in ' + esc(cat.name)}</h2><a class="mono small" href="#/blogs?c=classics">all classics →</a></div>
+    list.before(h(`<section class="b-must"><div class="row-h"><h2>Must-read ${catId === 'foryou' ? 'today' : 'in ' + esc(cat.name)}</h2><a class="mono small" href="#/blogs?c=classics">all classics →</a></div>
       <div class="blist">${picks.map(blogCard).join('')}</div></section>`));
-    list.before(h(`<div class="row-h b-feedh"><h2>🔥 Most read right now</h2><span class="mono dim small">then the newest</span></div>`));
+    list.before(h(`<div class="row-h b-feedh"><h2>Most read right now</h2><span class="mono dim small">then the newest</span></div>`));
   }
   const tag = (items) => items.map((it) => ({ ...it, cat: it.cat || catId }));
   const shown = new Set();
@@ -306,7 +306,7 @@ async function viewRead({ token, params }) {
     <h1>${esc(it.title)}</h1>
     <div class="r-actions">
       <a class="btn-accent" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${esc(it.cta || 'Read on site')} ${icon('external')}</a>
-      ${it.discuss ? `<a class="btn-ghost" href="${esc(it.discuss)}" target="_blank" rel="noopener noreferrer">💬 ${it.comments || ''} comments</a>` : ''}
+      ${it.discuss ? `<a class="btn-ghost" href="${esc(it.discuss)}" target="_blank" rel="noopener noreferrer">${it.comments || ''} comments</a>` : ''}
       <button class="btn-ghost r-save" type="button">${icon('bookmark')} <span></span></button>
       <button class="btn-ghost r-share" type="button">${icon('share')} Share</button>
     </div>
@@ -398,20 +398,20 @@ function viewHome({ token }) {
       <span><b>Dev Blogs</b><small class="dim">Fresh reads on Java, Spring, system design, AI and security — updated all day</small></span>
       <span class="mono accent">read →</span></a>`));
   // Today's picks: one must-watch per interest and one must-read per shelf — new every day.
-  const todayV = h(`<section class="row today"><div class="row-h"><h2>🎯 Today’s must-watch</h2><span class="mono dim small">one top video per topic · new every day</span></div><div class="scroller"></div></section>`);
+  const todayV = h(`<section class="row today"><div class="row-h"><h2>Today’s must-watch</h2><span class="mono dim small">one top video per topic · new every day</span></div><div class="scroller"></div></section>`);
   main.append(todayV);
   dailyPicks(s.interests.map((id) => topicById[id]).filter(Boolean)).then((picks) => {
     if (!alive(token)) return;
     if (!picks.length) { todayV.remove(); return; }
     const sc = todayV.querySelector('.scroller');
     sc._videos = picks.map((p) => p.video);
-    sc.innerHTML = picks.map((p) => `<div class="pick" style="--c:${p.topic.color}"><span class="pick-t mono">${p.topic.icon} ${esc(p.topic.name)}</span>${videoCard(p.video)}</div>`).join('');
+    sc.innerHTML = picks.map((p) => `<div class="pick" style="--c:${p.topic.color}"><span class="pick-t mono">${p.topic.icon}${esc(p.topic.name)}</span>${videoCard(p.video)}</div>`).join('');
   }).catch(() => todayV.remove());
   const readPicks = [...CLASSIC_GROUPS.map((g) => dailyPick(CLASSICS.filter((x) => x.group === g), 'home:' + g)[0]), dailyPick(PAPERS, 'home:papers')[0]].filter(Boolean);
-  const todayR = h(`<section class="row today today-read"><div class="row-h"><h2>📚 Today’s must-read</h2><a class="mono small" href="#/blogs?c=classics">all →</a></div>
-    <div class="scroller">${readPicks.map((it) => `<div class="pick" style="--c:var(--accent)"><span class="pick-t mono">${it.kind === 'paper' ? '📜 Paper' : esc(it.group)}</span>${blogCard(it)}</div>`).join('')}</div></section>`);
+  const todayR = h(`<section class="row today today-read"><div class="row-h"><h2>Today’s must-read</h2><a class="mono small" href="#/blogs?c=classics">all →</a></div>
+    <div class="scroller">${readPicks.map((it) => `<div class="pick" style="--c:var(--accent)"><span class="pick-t mono">${it.kind === 'paper' ? 'Paper' : esc(it.group)}</span>${blogCard(it)}</div>`).join('')}</div></section>`);
   main.querySelector('.hero').after(todayV, todayR); // daily picks come first on Home
-  main.append(h(`<div class="row-h"><h2>🔥 Top picks from your creators</h2><span class="mono dim small">most watched first</span></div>`));
+  main.append(h(`<div class="row-h"><h2>Top picks from your creators</h2><span class="mono dim small">most watched first</span></div>`));
   const grid = h('<div></div>'); main.append(grid);
   mountGrid(grid, homeFeed(), { token, emptyText: 'Pick some interests in Settings to fill your feed.' });
 }
@@ -445,12 +445,12 @@ async function viewTopic({ token, args: [id], params }) {
   const q = (o) => { const p = new URLSearchParams(); if (mode === 'shorts') p.set('m', 'shorts'); if (o === 'latest') p.set('o', 'latest'); const s = p.toString(); return `#/topic/${id}${s ? '?' + s : ''}`; };
   main.append(h(`<header class="page-h topic-h" style="--c:${t.color}">
     <a class="icon-btn" href="#/explore" aria-label="Back">${icon('back')}</a>
-    <div><p class="mono dim small">topic</p><h1>${t.icon} ${t.name}</h1></div></header>`));
+    <div><p class="mono dim small">topic</p><h1>${t.icon}${t.name}</h1></div></header>`));
   main.append(h(`<div class="tabs">
     <a class="${mode === 'videos' ? 'on' : ''}" href="#/topic/${id}">Videos</a>
     <a class="${mode === 'shorts' ? 'on' : ''}" href="#/topic/${id}?m=shorts">Shorts</a></div>`));
   main.append(h(`<nav class="chips sortchips" aria-label="Sort">
-    <a class="chip${order === 'top' ? ' on' : ''}" href="${q('top')}">🔥 Most watched</a>
+    <a class="chip${order === 'top' ? ' on' : ''}" href="${q('top')}">Most watched</a>
     <a class="chip${order === 'latest' ? ' on' : ''}" href="${q('latest')}">🆕 Latest</a></nav>`));
   const avatars = h('<div class="avatars"></div>'); main.append(avatars);
   const grid = h('<div></div>'); main.append(grid);
@@ -568,7 +568,7 @@ function viewPodcasts({ token, params }) {
     <p class="dim">Long-form conversations on Java, architecture, DevOps and AI — episodes 20 min+.</p></header>`));
   if (!hasKey()) main.append(h(noKeyBanner()));
   main.append(h(`<nav class="chips">
-    <a class="chip ${!shelf ? 'on' : ''}" href="#/podcasts">🎙️ Podcast channels</a>
+    <a class="chip ${!shelf ? 'on' : ''}" href="#/podcasts">Podcast channels</a>
     ${PODCAST_SHELVES.map((x) => `<a class="chip ${shelf?.id === x.id ? 'on' : ''}" href="#/podcasts?s=${x.id}">${x.name}</a>`).join('')}</nav>`));
   if (shelf && !hasKey()) main.append(h('<p class="mono dim small pad">Shelves use search — best with an API key.</p>'));
   const grid = h('<div></div>'); main.append(grid);
@@ -745,16 +745,16 @@ function viewMemes({ token, params }) {
 const factCat = Object.fromEntries(FACT_CATS.map((c) => [c.id, c]));
 const factCard = (f, big = false) => `
   <article class="fact ${big ? 'big' : ''} f-${f.cat}" data-fid="${f.id}" style="--c:${factCat[f.cat].color}">
-    <span class="fact-cat mono">${factCat[f.cat].icon} ${factCat[f.cat].name}</span>
+    <span class="fact-cat mono">${factCat[f.cat].icon}${factCat[f.cat].name}</span>
     ${f.title ? `<h3 class="fact-title">${esc(f.title)}</h3>` : ''}
-    ${f.myth ? `<p class="myth-line"><b>❌ Myth</b> ${esc(f.myth)}</p><p class="real-line"><b>✅ Reality</b> ${esc(f.text)}</p>`
+    ${f.myth ? `<p class="myth-line"><b>Myth</b> ${esc(f.myth)}</p><p class="real-line"><b>Reality</b> ${esc(f.text)}</p>`
       : f.cat === 'law' ? `<blockquote>${esc(f.text)}</blockquote>`
       : f.cat === 'challenge' ? `<p><b class="lbl">Why it’s hard</b>${esc(f.text)}</p>`
       : f.steps ? `<ol class="calc mono">${f.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol><p class="calc-res">→ ${esc(f.text)}</p>`
       : `<p>${esc(f.text)}</p>`}
     ${f.note ? `<p class="fact-note"><b class="lbl">${esc(f.noteLabel)}</b>${esc(f.note)}</p>` : ''}
     <div class="fact-foot">
-      <a class="mono small" href="${f.src}" target="_blank" rel="noopener">learn more ↗</a>
+      <a class="mono small" href="${f.src}" target="_blank" rel="noopener">learn more </a>
       <span class="meme-acts">
         <button data-fsave class="${factSaved.has(f.id) ? 'on' : ''}" aria-label="Save fact">${icon('bookmark')}</button>
         <button data-fshare aria-label="Share fact">${icon('share')}</button>
@@ -764,7 +764,7 @@ const factCard = (f, big = false) => `
 
 const drillCard = (d) => `
   <article class="fact f-drill" style="--c:${factCat.cap.color}">
-    <span class="fact-cat mono">🎯 Capacity drill · ${esc(d.title)}</span>
+    <span class="fact-cat mono">Capacity drill · ${esc(d.title)}</span>
     <p class="drill-q">${esc(d.q)}</p>
     <details class="drill-a"><summary class="mono">show worked answer</summary>
       <ol class="calc mono">${d.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
@@ -804,7 +804,7 @@ function viewFacts({ token, params }) {
   const tab = [...FACT_CATS.map((c) => c.id), 'today', 'saved'].includes(params.get('t')) ? params.get('t') : 'all';
   main.append(h(`<header class="page-h"><h1>${icon('bulb')} Facts</h1>
     <p class="dim">The physics of software: laws, the math and numbers behind system design, distributed-systems truths, myths that bite, and the hardest problems engineers face.</p></header>`));
-  main.append(h(`<div class="tabs">${[['all', '♾️ All'], ...FACT_CATS.map((c) => [c.id, `${c.icon} ${c.short}`]), ['today', '📅 On this day'], ['saved', 'Saved']]
+  main.append(h(`<div class="tabs">${[['all', 'All'], ...FACT_CATS.map((c) => [c.id, `${c.icon}${c.short}`]), ['today', 'On this day'], ['saved', 'Saved']]
     .map(([k, n]) => `<a class="${tab === k ? 'on' : ''}" href="#/facts${k === 'all' ? '' : '?t=' + k}">${n}</a>`).join('')}</div>`));
   const wrap = h('<div></div>'); main.append(wrap); bindFacts(wrap);
 
@@ -836,8 +836,8 @@ function viewFacts({ token, params }) {
   const nextDrill = drillGenerator(Number(new Date().toISOString().slice(0, 10).replace(/-/g, '')) + tab.length);
   const cat = factCat[tab];
   wrap.innerHTML = `
-    ${tab === 'all' ? `<section class="fact-hero"><div class="row-h"><h2>✨ Fact of the day</h2>
-      <button class="btn-ghost sm" data-shuffle>🎲 Random</button></div><div class="fh-slot">${factCard(today, true)}</div></section>` : ''}
+    ${tab === 'all' ? `<section class="fact-hero"><div class="row-h"><h2>Fact of the day</h2>
+      <button class="btn-ghost sm" data-shuffle>Random fact</button></div><div class="fh-slot">${factCard(today, true)}</div></section>` : ''}
     <div class="row-h"><h2>${tab === 'all' ? 'Keep scrolling — it never ends' : cat.icon + ' ' + cat.name}</h2>
       <span class="mono dim small">${stream.length} cards${endless ? ' + endless drills' : ''}</span></div>
     ${tab === 'cap' ? '<p class="mono dim small cap-tip">Worked examples first, then fresh practice drills with random numbers — try before you reveal the answer.</p>' : ''}
@@ -858,7 +858,7 @@ function viewFacts({ token, params }) {
       else break;
     }
     grid.insertAdjacentHTML('beforeend', html.join(''));
-    if (!endless && pos >= stream.length) { sentinel.innerHTML = '<span class="mono dim small">// that’s every card in this section — try ♾️ All for endless drills</span>'; return false; }
+    if (!endless && pos >= stream.length) { sentinel.innerHTML = '<span class="mono dim small">// that’s every card in this section — try  All for endless drills</span>'; return false; }
     return true;
   };
   teardown.push(infinite(sentinel, load));
@@ -947,7 +947,7 @@ function viewSettings() {
     </section>
     <section class="set">
       <h2>Your field</h2><p class="dim small">Home feed and reels only show these topics.</p>
-      <div class="chips wrap">${TOPICS.map((t) => `<button type="button" class="chip ${s.interests.includes(t.id) ? 'on' : ''}" data-int="${t.id}" style="--c:${t.color}">${t.icon} ${t.name}</button>`).join('')}</div>
+      <div class="chips wrap">${TOPICS.map((t) => `<button type="button" class="chip ${s.interests.includes(t.id) ? 'on' : ''}" data-int="${t.id}" style="--c:${t.color}">${t.icon}${t.name}</button>`).join('')}</div>
     </section>
     <section class="set">
       <h2>Filters</h2>
@@ -1000,7 +1000,7 @@ function viewSettings() {
       b.disabled = true; b.textContent = 'Testing…';
       try {
         const res = await provider().resolveChannels([{ key: 't', id: 'UCZgt6AzoyjslHTC9dz0UoTw' }]);
-        toast(res.size ? 'Key works ✓' : 'Key saved, but test returned nothing');
+        toast(res.size ? 'Key works ' : 'Key saved, but test returned nothing');
       } catch (err) { toast('Key error: ' + err.message); }
       refresh();
     }
@@ -1033,7 +1033,7 @@ function onboarding() {
       <div class="logo big"><span class="lg-mark">&lt;/&gt;</span> DevTube</div>
       <p class="dim">A distraction-free tube for software engineers. Only Java, backend, system design, DevOps, cloud, AI and podcasts — nothing else.</p>
       <h3 class="mono small">pick your field</h3>
-      <div class="chips wrap">${TOPICS.map((t) => `<button class="chip ${picked.has(t.id) ? 'on' : ''}" data-int="${t.id}" style="--c:${t.color}">${t.icon} ${t.name}</button>`).join('')}</div>
+      <div class="chips wrap">${TOPICS.map((t) => `<button class="chip ${picked.has(t.id) ? 'on' : ''}" data-int="${t.id}" style="--c:${t.color}">${t.icon}${t.name}</button>`).join('')}</div>
       <button class="btn-accent block" data-go>Start learning →</button>
       <p class="dim small center">Tip: add a free YouTube API key in Settings for unlimited feeds.</p>
     </div></div>`);
