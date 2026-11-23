@@ -1,5 +1,5 @@
 // Programmer memes: daily server-built snapshot first (instant), then live sources forever.
-import { SUBREDDITS, LEMMY, fromReddit, fromMemeApi, fromLemmy, acceptable, redditUrl, memeApiUrl, lemmyUrl } from './meme-sources.js';
+import { SUBREDDITS, LEMMY, fromMemeApi, fromLemmy, acceptable, memeApiUrl, lemmyUrl } from './meme-sources.js';
 
 let snapP = null;
 export const loadMemeSnapshot = () =>
@@ -30,13 +30,8 @@ export class MemeFeed {
         if (!data.posts?.length) s.done = true;
         return data.posts.map((p) => fromLemmy(p, l.base));
       } })),
-      ...SUBREDDITS.slice(0, 2).map((sub) => ({ name: 'meme-api ' + sub, stale: 0, done: false, fetch: async () =>
+      ...SUBREDDITS.map((sub) => ({ name: 'meme-api ' + sub, stale: 0, done: false, fetch: async () =>
         (await getJSON(memeApiUrl(sub, 50))).memes.map(fromMemeApi) })),
-      ...SUBREDDITS.slice(0, 1).map((sub) => ({ name: 'reddit ' + sub, after: '', done: false, fetch: async (s) => {
-        const data = await getJSON(redditUrl(sub, 'hot', s.after));
-        s.after = data.data?.after; if (!s.after) s.done = true;
-        return data.data.children.map(fromReddit);
-      } })),
     ];
   }
   get exhausted() { return this.snap && this.pos >= this.snap.length && this.live.every((s) => s.done); }
