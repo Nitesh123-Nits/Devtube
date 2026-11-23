@@ -1,16 +1,14 @@
 // DevTube — app shell, router and views.
 import { TOPICS, PODCAST_SHELVES, REEL_QUERIES } from './catalog.js';
-import { settings, saved, liked, history, progress, notes, stats, follows, searches, cache, exportData, importData, onChange } from './store.js';
+import { settings, saved, liked, history, progress, notes, stats, follows, cache, exportData, importData, onChange } from './store.js';
 import { provider, hasKey, thumb } from './api.js';
-import { Feed, channelSource, activeChannels, channels, invalidateChannels, topicFeed, homeFeed, reelsFeed, podcastFeed, searchFeed, dailyPicks, dayKey, seeded } from './feed.js';
+import { Feed, channelSource, activeChannels, channels, invalidateChannels, topicFeed, homeFeed, reelsFeed, podcastFeed, dailyPicks, dayKey, seeded } from './feed.js';
 import { openPlayer, closePlayer, createPlayer } from './player.js';
-import { CombinedSearchFeed, quickMatches, warmIndex } from './search.js';
 import { h, esc, icon, videoCard, skeletons, infinite, toast, fmtTime, fmtMinutes, timeAgo } from './ui.js';
 import { CLASSICS, PAPERS, CLASSIC_GROUPS, CLASSIC_MAP, CURATED_FOR } from './classics.js';
 import { renderMd } from './md.js';
 import { ACCENTS, DEFAULT_ACCENT, getAccent, applyAccent, resetAccent, restoreAccent } from './accent.js';
 restoreAccent(); // saved theme colour, applied as soon as the app starts
-import { BlogSearchFeed } from './blogs.js';
 import { BLOG_CATS, catById as feedCats, BlogFeed, cachedFirst, saveFirst, loadArticle, sanitize, blogSaved, blogRead, recall, remember } from './blogs.js';
 
 const main = document.getElementById('main');
@@ -29,7 +27,6 @@ const routes = [
   [/^\/podcasts$/, viewPodcasts],
   [/^\/channels$/, viewChannels],
   [/^\/channel\/(.+)$/, viewChannel],
-  [/^\/search$/, viewSearch],
   [/^\/library$/, viewLibrary],
   [/^\/settings$/, viewSettings],
 ];
@@ -69,7 +66,7 @@ function noKeyBanner() {
   if (hasKey()) return '';
   return `<div class="banner">
     <div><b>No-key mode.</b> Feeds come from open Piped servers and can be slow or down.
-    Add a free YouTube Data API key for fast, unlimited feeds, search and reels.</div>
+    Add a free YouTube Data API key for fast, unlimited feeds and reels.</div>
     <a class="btn-accent" href="#/settings">Add key</a></div>`;
 }
 
@@ -634,140 +631,6 @@ async function viewChannel({ token, args: [channelId], params }) {
   mountGrid(grid, Promise.resolve(new Feed([channelSource(ch)], { mode, strict: false })), { token });
 }
 
-// Search: instant results as you type (on-device index), then live YouTube results
-// appended forever as you scroll. Live search waits until typing pauses (saves quota).
-function viewSearch({ token, params }) {
-  let q = (params.get('q') || '').trim();
-  const t = ['videos', 'blogs'].includes(params.get('t')) ? params.get('t') : '';   // '' = All
-  const d = t === 'blogs' ? '' : (params.get('d') || '');
-  main.append(h(`<form class="search-big" role="search">
-    ${icon('search')}<input name="q" value="${esc(q)}" placeholder="Search videos & blogs: Kafka, LLD, Kubernetes…" autocomplete="off" enterkeyhint="search" spellcheck="false">
-    <button type="button" class="icon-btn sb-clear" aria-label="Clear" ${q ? '' : 'hidden'}>${icon('x')}</button></form>`));
-  const form = main.querySelector('.search-big');
-  const input = form.q, clearBtn = form.querySelector('.sb-clear');
-  const tabsEl = h('<div class="tabs"></div>');
-  const durEl = h('<nav class="chips dur-chips"></nav>');
-  const blogPrev = h('<section class="s-blogs"></section>');
-  const quickEl = h('<div class="quick"></div>');
-  const infoEl = h('<p class="mono dim small pad search-info"></p>');
-  const results = h('<div></div>');
-  const ideasEl = h('<section class="pad"></section>');
-  main.append(tabsEl, durEl, quickEl, infoEl, blogPrev, results, ideasEl);
-
-  let resTeardown = [], commit = null, commitTimer = null, pushTimer = null, typeTimer = null, gen = 0;
-  teardown.push(() => { resTeardown.forEach((fn) => { try { fn(); } catch {} }); clearTimeout(commitTimer); clearTimeout(pushTimer); clearTimeout(typeTimer); });
-
-  const ideas = ['Spring Boot 3 microservices', 'Kafka exactly-once', 'design rate limiter', 'LLD parking lot', 'Kubernetes operators', 'virtual threads Java 21', 'RAG with Spring AI', 'consistent hashing'];
-  function showIdeas() {
-    const recent = searches.recent();
-    ideasEl.innerHTML = `${recent.length ? `<div class="row-h"><h2>Recent</h2><button class="mono small link" data-clear>clear</button></div>
-      <div class="chips wrap">${recent.map((r) => `<button class="chip" data-q="${esc(r)}">${icon('clock')} ${esc(r)}</button>`).join('')}</div>` : ''}
-      <div class="row-h"><h2>Try</h2></div>
-      <div class="chips wrap">${ideas.map((r) => `<button class="chip" data-q="${esc(r)}">${esc(r)}</button>`).join('')}</div>`;
-  }
-  ideasEl.addEventListener('click', (e) => {
-    if (e.target.closest('[data-clear]')) { searches.clear(); showIdeas(); return; }
-    const c = e.target.closest('[data-q]'); if (c) { input.value = c.dataset.q; run(true); }
-  });
-
-  function render(live) {
-    const my = ++gen;
-    resTeardown.forEach((fn) => { try { fn(); } catch {} }); resTeardown = [];
-    clearTimeout(commitTimer);
-    const base = `#/search?q=${encodeURIComponent(q)}`;
-    const qp = {}; if (q) { qp.q = q; if (t) qp.t = t; if (d) qp.d = d; }
-    const qs = new URLSearchParams(qp).toString();
-    window.history.replaceState(null, '', q ? '#/search?' + qs : '#/search');
-    lastKey = '/search?' + qs; // keep router from re-mounting
-    clearBtn.hidden = !q;
-    blogPrev.innerHTML = '';
-    if (!q) { tabsEl.innerHTML = ''; durEl.innerHTML = ''; quickEl.innerHTML = ''; infoEl.textContent = ''; results.innerHTML = ''; showIdeas(); return; }
-    ideasEl.innerHTML = '';
-    tabsEl.innerHTML = [['', 'All'], ['videos', 'Videos'], ['blogs', 'Blogs']]
-      .map(([k, n]) => `<a class="${t === k ? 'on' : ''}" href="${base}${k ? '&t=' + k : ''}">${n}</a>`).join('');
-    const tq = t ? '&t=' + t : '';
-    durEl.innerHTML = t === 'blogs' ? '' : [['', 'Any length'], ['medium', '4–20 min'], ['long', 'Deep dives 20m+'], ['short', 'Shorts']]
-      .map(([k, n]) => `<a class="chip${d === k ? ' on' : ''}" href="${base}${tq}${k ? '&d=' + k : ''}">${n}</a>`).join('');
-    if (t === 'blogs') return renderBlogs(my, live);
-    // live search starts when typing pauses (or right away on Enter / chip tap)
-    commit = new Promise((res) => { commitTimer = setTimeout(res, live ? 0 : 900); render.go = res; });
-    const feed = new CombinedSearchFeed(q, d, commit);
-    if (t === '' && !d) renderBlogPreview(my);
-    results.innerHTML = "";
-    const before = teardown.length;
-    mountGrid(results, Promise.resolve(feed), { token, emptyText: 'No developer videos matched. Try different keywords.' });
-    resTeardown = teardown.splice(before);
-    // quick chips: matching creators & topics
-    quickMatches(q).then(({ creators, topics }) => {
-      if (my !== gen) return;
-      quickEl.innerHTML = (topics.length || creators.length) ? `<div class="chips scroll">${
-        topics.map((t) => `<a class="chip" href="#/topic/${t.id}" style="--c:${t.color}">${t.icon} ${esc(t.name)}</a>`).join('')}${
-        creators.map((c) => `<a class="chip" href="#/channel/${encodeURIComponent(c.channelId)}">${c.thumb ? `<img src="${c.thumb}" alt="">` : '👤'} ${esc(c.name)}</a>`).join('')}</div>` : '';
-    });
-    // status line once local results are counted
-    const t0 = performance.now();
-    const tick = setInterval(() => {
-      if (my !== gen) return clearInterval(tick);
-      if (feed.local !== null) {
-        clearInterval(tick);
-        const ms = Math.max(1, Math.round(performance.now() - t0));
-        infoEl.textContent = `${feed.localCount} instant video results · ${ms} ms${hasKey() ? '' : ' · live results via no-key mode'} · keep scrolling for more from YouTube`;
-      }
-    }, 30);
-    resTeardown.push(() => clearInterval(tick));
-    clearTimeout(pushTimer);
-    pushTimer = setTimeout(() => { if (q.length >= 2) searches.push(q); }, live ? 0 : 2000);
-  }
-  // ── Blogs tab: one infinite article list (curated + saved first, then Hacker News + DEV)
-  function renderBlogs(my, live) {
-    const feed = new BlogSearchFeed(q);
-    const list = h('<div class="blist"></div>');
-    results.innerHTML = ''; results.append(list);
-    const sentinel = h('<div class="sentinel"><span class="spinner"></span></div>');
-    results.append(sentinel);
-    let shown = 0;
-    const start = new Promise((res) => { commitTimer = setTimeout(res, live ? 0 : 500); render.go = res; });
-    const load = async () => {
-      if (my !== gen) return false;
-      if (feed.local !== null && feed.pos >= feed.local.length) await start;   // live calls wait for typing to pause
-      const items = await feed.next();
-      if (my !== gen) return false;
-      list.insertAdjacentHTML('beforeend', items.map(blogCard).join(''));
-      shown += items.length;
-      infoEl.textContent = `${feed.localCount} curated & saved matches · then Hacker News + DEV articles as you scroll`;
-      if (feed.exhausted || (!items.length && feed.local !== null && feed.pos >= feed.local.length && feed.sources.every((x) => x.done))) {
-        sentinel.innerHTML = shown ? '<span class="mono dim small">// end of results</span>'
-          : `<div class="empty"><p class="dim">${feed.errors ? 'Couldn’t reach the blog sources. Check your connection.' : 'No articles matched. Try different keywords.'}</p></div>`;
-        return false;
-      }
-      return true;
-    };
-    resTeardown.push(infinite(sentinel, load));
-    pushTimer = setTimeout(() => { if (q.length >= 2) searches.push(q); }, live ? 0 : 2000);
-  }
-
-  // ── All tab: top articles strip above the video results
-  async function renderBlogPreview(my) {
-    const feed = new BlogSearchFeed(q);
-    let items = await feed.next();
-    if (items.length < 4) { await commit; if (my !== gen) return; items = items.concat(await feed.next().catch(() => [])); }
-    if (my !== gen || !items.length) return;
-    blogPrev.innerHTML = `<div class="row-h"><h2>${icon('blog')} Articles</h2><a class="mono small" href="#/search?q=${encodeURIComponent(q)}&t=blogs">all articles →</a></div>
-      <div class="blist">${items.slice(0, 4).map(blogCard).join('')}</div>
-      <div class="row-h s-vh"><h2>${icon('play')} Videos</h2></div>`;
-  }
-
-  function run(live) { q = input.value.trim(); render(live); }
-
-  input.addEventListener('input', () => { clearTimeout(typeTimer); typeTimer = setTimeout(() => run(false), 90); });
-  form.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(typeTimer); input.blur(); if (input.value.trim() === q && render.go) render.go(); else run(true); });
-  clearBtn.addEventListener('click', () => { input.value = ''; run(false); input.focus(); });
-
-  warmIndex();
-  render(!!q);
-  if (!q) setTimeout(() => input.focus(), 50);
-}
-
 function viewLibrary() {
   main.append(h(`<header class="page-h"><h1>Library</h1></header>`));
   main.append(h(`<section class="stat-cards">
@@ -946,22 +809,6 @@ function onboarding() {
 }
 
 // ───────────────────────────── boot
-// Top bar: typing jumps straight into the instant search page (focus carried over).
-const topSearch = document.getElementById('top-search');
-topSearch?.addEventListener('submit', (e) => {
-  e.preventDefault();
-  const q = e.target.q.value.trim();
-  if (q) location.hash = `#/search?q=${encodeURIComponent(q)}`;
-  e.target.q.value = '';
-});
-topSearch?.q?.addEventListener('input', (e) => {
-  const v = e.target.value;
-  if (!v.trim()) return;
-  e.target.value = '';
-  location.hash = `#/search?q=${encodeURIComponent(v)}`;
-  setTimeout(() => { const inp = document.querySelector('.search-big input'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }, 30);
-});
-warmIndex();
 window.addEventListener('hashchange', route);
 onChange((what) => { if (what === 'import') invalidateChannels(); });
 
