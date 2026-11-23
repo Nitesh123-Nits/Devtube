@@ -9,6 +9,7 @@ import { CLASSICS, PAPERS, CLASSIC_GROUPS, CLASSIC_MAP, CURATED_FOR } from './cl
 import { renderMd } from './md.js';
 import { ACCENTS, DEFAULT_ACCENT, getAccent, applyAccent, resetAccent, restoreAccent } from './accent.js';
 restoreAccent(); // saved theme colour, applied as soon as the app starts
+import { MemeFeed, memeSaved } from './memes.js';
 import { BLOG_CATS, catById as feedCats, BlogFeed, cachedFirst, saveFirst, loadArticle, sanitize, blogSaved, blogRead, recall, remember } from './blogs.js';
 
 const main = document.getElementById('main');
@@ -24,6 +25,7 @@ const routes = [
   [/^\/reels$/, viewReels],
   [/^\/blogs$/, viewBlogs],
   [/^\/read$/, viewRead],
+  [/^\/memes$/, viewMemes],
   [/^\/podcasts$/, viewPodcasts],
   [/^\/channels$/, viewChannels],
   [/^\/channel\/(.+)$/, viewChannel],
@@ -631,6 +633,107 @@ async function viewChannel({ token, args: [channelId], params }) {
   mountGrid(grid, Promise.resolve(new Feed([channelSource(ch)], { mode, strict: false })), { token });
 }
 
+// ── Memes: programmer / software-engineer humour only
+const memeCard = (m) => `
+  <figure class="meme" data-mid="${esc(m.id)}">
+    <button class="meme-img" data-open aria-label="Open meme"><img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(m.img)}" alt="${esc(m.title)}"></button>
+    <figcaption>
+      <p>${esc(m.title)}</p>
+      <div class="meme-meta mono">
+        <span>${esc(m.source)}${m.score ? ` · ▲ ${m.score >= 1000 ? (m.score / 1000).toFixed(1) + 'k' : m.score}` : ''}</span>
+        <span class="meme-acts">
+          <button data-msave class="${memeSaved.has(m.id) ? 'on' : ''}" aria-label="Save">${icon('bookmark')}</button>
+          <button data-mshare aria-label="Share">${icon('share')}</button>
+        </span>
+      </div>
+    </figcaption>
+  </figure>`;
+
+function bindMemes(container) {
+  container.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') e.target.closest('.meme')?.remove(); }, true);
+  container.addEventListener('click', async (e) => {
+    const card = e.target.closest('.meme'); if (!card) return;
+    const list = container._memes || []; const m = list.find((x) => x.id === card.dataset.mid); if (!m) return;
+    if (e.target.closest('[data-open]')) return openMeme(list, list.indexOf(m));
+    if (e.target.closest('[data-msave]')) { const on = memeSaved.toggle(m); e.target.closest('button').classList.toggle('on', on); toast(on ? 'Meme saved' : 'Removed'); }
+    if (e.target.closest('[data-mshare]')) shareMeme(m);
+  });
+}
+async function shareMeme(m) {
+  try { navigator.share ? await navigator.share({ title: m.title, url: m.link || m.img }) : (await navigator.clipboard.writeText(m.link || m.img), toast('Link copied')); } catch {}
+}
+
+function openMeme(list, i) {
+  document.querySelector('.mbox')?.remove();
+  const box = h(`<div class="mbox" role="dialog" aria-label="Meme viewer">
+    <button class="icon-btn mb-close" data-x aria-label="Close">${icon('x')}</button>
+    <button class="mb-nav prev" data-prev aria-label="Previous">${icon('back')}</button>
+    <figure><img alt=""><figcaption><p></p><div class="mono small dim mb-src"></div>
+      <div class="mb-acts"><button class="chip-btn" data-s>${icon('bookmark')}<span>Save</span></button>
+      <button class="chip-btn" data-sh>${icon('share')}<span>Share</span></button>
+      <a class="chip-btn" data-link target="_blank" rel="noopener">${icon('external')}<span>Post</span></a></div></figcaption></figure>
+    <button class="mb-nav next" data-next aria-label="Next">${icon('back')}</button></div>`);
+  document.body.append(box); document.body.classList.add('sheet-open');
+  const show = () => {
+    const m = list[i];
+    box.querySelector('img').src = m.img; box.querySelector('img').alt = m.title;
+    box.querySelector('figcaption p').textContent = m.title;
+    box.querySelector('.mb-src').textContent = `${m.source}${m.author ? ' · u/' + m.author : ''}${m.score ? ' · ▲ ' + m.score : ''}`;
+    box.querySelector('[data-s]').classList.toggle('on', memeSaved.has(m.id));
+    box.querySelector('[data-link]').href = m.link || m.img;
+    box.querySelector('[data-prev]').hidden = i <= 0; box.querySelector('[data-next]').hidden = i >= list.length - 1;
+  };
+  const close = () => { box.remove(); document.body.classList.remove('sheet-open'); document.removeEventListener('keydown', key); };
+  const go = (d) => { const j = i + d; if (j >= 0 && j < list.length) { i = j; show(); } };
+  const key = (e) => { if (e.key === 'Escape') close(); if (e.key === 'ArrowRight') go(1); if (e.key === 'ArrowLeft') go(-1); };
+  document.addEventListener('keydown', key);
+  box.addEventListener('click', (e) => {
+    if (e.target === box || e.target.closest('[data-x]')) return close();
+    if (e.target.closest('[data-prev]')) return go(-1);
+    if (e.target.closest('[data-next]')) return go(1);
+    if (e.target.closest('[data-s]')) { const on = memeSaved.toggle(list[i]); e.target.closest('button').classList.toggle('on', on); toast(on ? 'Meme saved' : 'Removed'); }
+    if (e.target.closest('[data-sh]')) shareMeme(list[i]);
+  });
+  let x0 = null;
+  box.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  box.addEventListener('touchend', (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); x0 = null; });
+  teardown.push(close);
+  show();
+}
+
+function viewMemes({ token, params }) {
+  const tab = params.get('t') === 'saved' ? 'saved' : 'fresh';
+  main.append(h(`<header class="page-h"><h1>${icon('laugh')} Memes</h1>
+    <p class="dim">Programmer & software-engineer humour only — a 2-minute break between deep dives.</p></header>`));
+  main.append(h(`<div class="tabs"><a class="${tab === 'fresh' ? 'on' : ''}" href="#/memes">Fresh</a>
+    <a class="${tab === 'saved' ? 'on' : ''}" href="#/memes?t=saved">Saved <span class="dim">${memeSaved.all().length || ''}</span></a></div>`));
+  const wall = h('<div class="meme-wall"></div>'); main.append(wall);
+  wall._memes = []; bindMemes(wall);
+  if (tab === 'saved') {
+    const list = memeSaved.all(); wall._memes = list;
+    wall.innerHTML = list.map(memeCard).join('');
+    if (!list.length) main.append(h(`<div class="empty"><div class="empty-ic">${icon('laugh')}</div><h3>No saved memes yet</h3><p class="dim">Tap the bookmark on a meme to keep it here.</p><a class="btn-accent" href="#/memes">Browse memes</a></div>`));
+    return;
+  }
+  const feed = new MemeFeed();
+  const sentinel = h('<div class="sentinel"><span class="spinner"></span></div>'); main.append(sentinel);
+  const load = async () => {
+    if (!alive(token)) return false;
+    const items = await feed.next();
+    if (!alive(token)) return false;
+    wall._memes.push(...items);
+    wall.insertAdjacentHTML('beforeend', items.map(memeCard).join(''));
+    if (!items.length) {
+      sentinel.innerHTML = wall._memes.length ? '<span class="mono dim small">// that’s all for now — check back later</span>'
+        : `<div class="empty"><p class="dim">Couldn’t load memes right now. Check your connection and try again.</p></div>`;
+      return false;
+    }
+    return true;
+  };
+  teardown.push(infinite(sentinel, load));
+  teardown.push(() => sentinel.remove());
+}
+
 function viewLibrary() {
   main.append(h(`<header class="page-h"><h1>Library</h1></header>`));
   main.append(h(`<section class="stat-cards">
@@ -645,6 +748,13 @@ function viewLibrary() {
   ];
   let any = false;
   sections.forEach(([t, list]) => { const r = row(t, list); if (r) { main.append(r); any = true; } });
+  const sm = memeSaved.all();
+  if (sm.length) {
+    any = true;
+    const r = h(`<section class="row"><div class="row-h"><h2>${icon('laugh')} Saved memes</h2><a class="mono small" href="#/memes?t=saved">see all →</a></div><div class="meme-row"></div></section>`);
+    const w = r.querySelector('.meme-row'); w._memes = sm.slice(0, 12); w.innerHTML = w._memes.map(memeCard).join(''); bindMemes(w);
+    main.append(r);
+  }
   const allNotes = Object.values(notes.all());
   if (allNotes.length) {
     any = true;

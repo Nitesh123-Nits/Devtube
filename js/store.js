@@ -169,7 +169,7 @@ export const cache = {
 
 // ── Export / import of personal data
 const PERSONAL = ['settings', 'saved', 'liked', 'history', 'progress', 'notes', 'stats',
-  'hiddenChannels', 'customChannels', 'recentSearches'];
+  'hiddenChannels', 'customChannels', 'recentSearches', 'memesSaved'];
 export function exportData() {
   const out = {}; PERSONAL.forEach((k) => { out[k] = read(k, null); });
   return { app: 'devtube', version: 1, exportedAt: new Date().toISOString(), data: out };
