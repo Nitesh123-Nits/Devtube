@@ -691,3 +691,13 @@ body[data-view="reels"] main { padding: 0; }
 .chip.on { background: var(--s2); border-color: var(--accent); }
 .topic { min-height: 96px; }
 .t-ic:empty { display: none; }
+
+/* Explore: "following" badge sits in its own row, solid and readable in both themes */
+.topic .pin {
+  position: static; align-self: flex-start; order: -1;
+  background: var(--accent); color: var(--accent-ink); border: 0;
+  font-size: .62rem; font-weight: 600; letter-spacing: .03em; text-transform: uppercase;
+  padding: 3px 8px; border-radius: 6px; line-height: 1.2; margin-bottom: 4px;
+}
+.topic { gap: 4px; padding: 14px 16px; }
+.topic b { margin-top: auto; }
