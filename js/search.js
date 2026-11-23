@@ -15,7 +15,7 @@ import { TOPICS } from './catalog.js';
 const SHORT_MAX = 180;
 
 // Developer shorthands → what they mean (matched as phrases in titles)
-const ALIAS = {
+export const ALIAS = {
   k8s: ['kubernetes'], kube: ['kubernetes'], sb: ['spring boot'], springboot: ['spring boot'], spring: ['spring'],
   hld: ['system design', 'high level design', 'hld'], lld: ['low level design', 'lld', 'object oriented design'],
   sd: ['system design'], ms: ['microservice', 'microservices'], msa: ['microservice'], ddd: ['domain driven design', 'ddd'],
@@ -31,9 +31,9 @@ const ALIAS = {
   docker: ['docker', 'container'], devops: ['devops', 'ci/cd', 'kubernetes', 'docker'], solid: ['solid principles', 'solid'],
 };
 
-const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+export const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
   .replace(/[’'`]/g, '').replace(/[^a-z0-9+#ऀ-ॿ]+/g, ' ').trim();
-const tokens = (s) => norm(s).split(' ').filter(Boolean);
+export const tokens = (s) => norm(s).split(' ').filter(Boolean);
 
 // edit distance ≤ 1 (insert/delete/substitute/transpose), cheap early-exit
 function near1(a, b) {

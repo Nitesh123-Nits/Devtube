@@ -9,6 +9,8 @@
 // First batch per category is cached so the tab opens instantly, then refreshed in the background.
 
 import { cache } from './store.js';
+import { ALIAS, norm, tokens } from './search.js';
+import { CLASSICS, PAPERS } from './classics.js';
 
 const T = 9000; // per-request timeout (ms)
 
@@ -353,3 +355,107 @@ export const blogRead = {
   has: (key) => rd('blogRead', []).includes(key),
   mark(key) { const l = rd('blogRead', []).filter((k) => k !== key); l.unshift(key); wr('blogRead', l.slice(0, 600)); },
 };
+
+
+/* ───────────────────────────── search ───────────────────────────── */
+// Blog search = instant local matches (curated classics & papers, saved posts, every category's
+// cached first batch, anything opened this session) + live results that never run out:
+//   Hacker News (Algolia full-text over titles/URLs, best-voted first)  +  DEV articles tagged with the topic.
+
+function localBlogPool() {
+  const pool = new Map();
+  const add = (it) => { if (it?.key && it.title && !pool.has(it.key)) pool.set(it.key, it); };
+  [...CLASSICS, ...PAPERS].forEach(add);
+  blogSaved.all().forEach(add);
+  BLOG_CATS.forEach((c) => (cachedFirst(c.id)?.items || []).forEach((it) => add({ ...it, cat: it.cat || c.id })));
+  MEM.forEach(add);
+  return [...pool.values()];
+}
+
+export function localBlogSearch(q) {
+  const terms = tokens(q);
+  if (!terms.length) return [];
+  const alts = terms.map((t) => ALIAS[t] || null);
+  const phrase = norm(q);
+  const out = [];
+  for (const it of localBlogPool()) {
+    const title = norm(it.title), tt = title.split(' ');
+    const body = norm([it.summary, (it.tags || []).join(' '), it.source, it.group].filter(Boolean).join(' '));
+    let score = 0, hit = 0;
+    terms.forEach((t, i) => {
+      let s = 0;
+      if (tt.includes(t)) s = 10;
+      else if (t.length >= 2 && tt.some((w) => w.startsWith(t))) s = 6;
+      else if (alts[i] && alts[i].some((a) => title.includes(a))) s = 8;
+      else if (t.length >= 3 && (body.split(' ').includes(t) || (alts[i] && alts[i].some((a) => body.includes(a))))) s = 3;
+      if (s) { hit++; score += s; }
+    });
+    if (hit < terms.length) continue;
+    if (terms.length > 1 && title.includes(phrase)) score += 8;
+    if (it.kind === 'classic' || it.kind === 'paper') score += 4;   // hand-picked first
+    score += Math.log10((it.score || 0) + 1);
+    out.push([score, it]);
+  }
+  return out.sort((a, b) => b[0] - a[0]).map((x) => remember(x[1]));
+}
+
+// DEV tags are single lowercase words: "spring boot" → springboot, plus aliases (k8s → kubernetes)
+function devtoTagsFor(q) {
+  const terms = tokens(q).filter((t) => t.length > 1);
+  const tags = new Set();
+  const joined = terms.join('');
+  if (joined && joined.length <= 30) tags.add(joined);
+  terms.forEach((t) => (ALIAS[t] || []).forEach((a) => { const x = a.replace(/[^a-z0-9]/g, ''); if (x.length > 1 && x.length <= 30) tags.add(x); }));
+  if (terms.length > 1 && terms.length <= 3) terms.forEach((t) => t.length >= 4 && tags.add(t));
+  return [...tags].slice(0, 3);
+}
+
+async function hnSearch(q, st) {
+  st.page = st.page || 0;
+  const p = new URLSearchParams({ query: q, tags: 'story', hitsPerPage: '20', page: String(st.page), numericFilters: 'points>3' });
+  const { data } = await getJSON(`https://hn.algolia.com/api/v1/search?${p}`);
+  st.page++;
+  const items = (data.hits || []).filter((x) => x.title).map((x) => {
+    const url = x.url || `https://news.ycombinator.com/item?id=${x.objectID}`;
+    return {
+      key: canon(url), kind: 'hn', url, title: x.title, summary: '', cover: '', date: isoOf(x.created_at),
+      source: hostOf(url) || 'Hacker News', author: x.author || '', mins: 0, tags: [],
+      score: x.points || 0, comments: x.num_comments || 0, discuss: `https://news.ycombinator.com/item?id=${x.objectID}`,
+    };
+  });
+  return { items, more: st.page < Math.min(data.nbPages || 0, 50) };
+}
+
+/** Infinite blog search: local first, then HN + DEV interleaved, de-duplicated. */
+export class BlogSearchFeed {
+  constructor(q) {
+    this.q = q; this.local = null; this.pos = 0; this.pageSize = 20;
+    this.seen = new Set(); this.errors = 0; this.localCount = 0;
+    this.sources = [{ t: 'hn', st: {}, done: false }, ...devtoTagsFor(q).map((tag) => ({ t: 'devto', s: { tag }, st: {}, done: false }))];
+  }
+  get exhausted() { return this.local !== null && this.pos >= this.local.length && this.sources.every((x) => x.done); }
+  async next() {
+    if (this.local === null) { this.local = localBlogSearch(this.q); this.localCount = this.local.length; }
+    if (this.pos < this.local.length) {
+      const page = this.local.slice(this.pos, this.pos + this.pageSize);
+      this.pos += page.length; page.forEach((it) => this.seen.add(it.key));
+      return page;
+    }
+    for (let round = 0; round < 3; round++) {
+      const live = this.sources.filter((x) => !x.done);
+      if (!live.length) return [];
+      const res = await Promise.allSettled(live.map((x) => (x.t === 'hn' ? hnSearch(this.q, x.st) : fromDevto(x.s, x.st, 15))));
+      const lists = res.map((r, i) => {
+        if (r.status === 'rejected') { this.errors++; live[i].done = true; return []; }
+        if (!r.value.more) live[i].done = true;
+        return r.value.items.filter((it) => it.url && it.title && !this.seen.has(it.key));
+      });
+      const fresh = [];
+      for (let i = 0; lists.some((l) => i < l.length); i++) lists.forEach((l) => {
+        const it = l[i]; if (it && !this.seen.has(it.key)) { this.seen.add(it.key); fresh.push(remember({ ...it, badge: '' })); }
+      });
+      if (fresh.length) return fresh;
+    }
+    return [];
+  }
+}
