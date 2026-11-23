@@ -586,3 +586,31 @@ body[data-view="reels"] main { padding: 0; }
   .nav a { padding: 8px 2px; font-size: .62rem; }
 }
 @media (min-width: 520px) and (max-width: 860px) { .meme-wall { columns: 2; } }
+
+/* ── facts */
+.fact-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; margin-bottom: 28px; }
+.fact { --c: var(--accent); display: flex; flex-direction: column; gap: 10px; padding: 16px 16px 10px; background: var(--s1); border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: var(--radius); }
+.fact p { margin: 0; font-size: .95rem; line-height: 1.55; flex: 1; }
+.fact-cat { color: var(--c); font-size: .72rem; }
+.fact-foot { display: flex; align-items: center; justify-content: space-between; }
+.fact-foot a { color: var(--dim); }
+.fact-foot a:hover { color: var(--accent); }
+.fact.big { padding: 22px 22px 12px; background: linear-gradient(150deg, color-mix(in srgb, var(--c) 14%, var(--s1)), var(--s1) 60%); }
+.fact.big p { font: 600 clamp(1.05rem, 2.2vw, 1.35rem)/1.45 var(--f-head); letter-spacing: -.01em; }
+.fact-hero { margin-bottom: 26px; }
+.otd { display: grid; gap: 8px; margin-top: 12px; }
+.otd-item { display: grid; grid-template-columns: 64px 1fr; gap: 14px; padding: 14px 16px; background: var(--s1); border: 1px solid var(--line); border-radius: var(--radius); line-height: 1.5; }
+.otd-item[href]:hover { border-color: var(--accent); }
+.otd-item b { color: var(--accent); font-size: .95rem; }
+.dyk { --c: var(--accent); display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin: -12px 0 26px; background: var(--s1); border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: var(--radius); }
+.dyk:hover { border-color: var(--c); }
+.dyk > span:nth-child(2) { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.dyk small { color: var(--c); font-size: .7rem; }
+.dyk b { font-weight: 500; font-size: .92rem; line-height: 1.45; }
+.dyk-ic { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 12px; background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); }
+@media (max-width: 860px) {
+  .nav { padding: 0 2px var(--safe-b); }
+  .nav a { padding: 8px 0; font-size: .58rem; gap: 2px; min-width: 0; }
+  .nav a .ic { width: 19px; height: 19px; }
+  .dyk .accent { display: none; }
+}

@@ -10,6 +10,7 @@ import { renderMd } from './md.js';
 import { ACCENTS, DEFAULT_ACCENT, getAccent, applyAccent, resetAccent, restoreAccent } from './accent.js';
 restoreAccent(); // saved theme colour, applied as soon as the app starts
 import { MemeFeed, memeSaved } from './memes.js';
+import { FACTS, FACT_CATS, factOfDay, onThisDay, factSaved } from './facts.js';
 import { BLOG_CATS, catById as feedCats, BlogFeed, cachedFirst, saveFirst, loadArticle, sanitize, blogSaved, blogRead, recall, remember } from './blogs.js';
 
 const main = document.getElementById('main');
@@ -26,6 +27,7 @@ const routes = [
   [/^\/blogs$/, viewBlogs],
   [/^\/read$/, viewRead],
   [/^\/memes$/, viewMemes],
+  [/^\/facts$/, viewFacts],
   [/^\/podcasts$/, viewPodcasts],
   [/^\/channels$/, viewChannels],
   [/^\/channel\/(.+)$/, viewChannel],
@@ -386,6 +388,11 @@ function viewHome({ token }) {
       <span><b>Dev Reels</b><small class="dim">Quick concepts in under 3 minutes — swipe to learn</small></span>
       <span class="mono accent">open →</span></a>`);
   main.append(reelsTeaser);
+  const fod = factOfDay();
+  main.append(h(`<a class="dyk" href="#/facts" style="--c:${factCat[fod.cat].color}">
+    <span class="dyk-ic">${icon('bulb')}</span>
+    <span><small class="mono">did you know? · ${factCat[fod.cat].name}</small><b>${esc(fod.text)}</b></span>
+    <span class="mono accent">more →</span></a>`));
   main.append(h(`<a class="reel-teaser blog-teaser" href="#/blogs">
       <span class="rt-ic">${icon('blog')}</span>
       <span><b>Dev Blogs</b><small class="dim">Fresh reads on Java, Spring, system design, AI and security — updated all day</small></span>
@@ -732,6 +739,77 @@ function viewMemes({ token, params }) {
   };
   teardown.push(infinite(sentinel, load));
   teardown.push(() => sentinel.remove());
+}
+
+// ── Facts: tech / CS and math facts, fact of the day, on this day in tech
+const factCat = Object.fromEntries(FACT_CATS.map((c) => [c.id, c]));
+const factCard = (f, big = false) => `
+  <article class="fact ${big ? 'big' : ''}" data-fid="${f.id}" style="--c:${factCat[f.cat].color}">
+    <span class="fact-cat mono">${factCat[f.cat].icon} ${factCat[f.cat].name}</span>
+    <p>${esc(f.text)}</p>
+    <div class="fact-foot">
+      <a class="mono small" href="${f.src}" target="_blank" rel="noopener">learn more ↗</a>
+      <span class="meme-acts">
+        <button data-fsave class="${factSaved.has(f.id) ? 'on' : ''}" aria-label="Save fact">${icon('bookmark')}</button>
+        <button data-fshare aria-label="Share fact">${icon('share')}</button>
+      </span>
+    </div>
+  </article>`;
+
+function bindFacts(el) {
+  el.addEventListener('click', async (e) => {
+    const card = e.target.closest('[data-fid]'); if (!card) return;
+    const f = FACTS.find((x) => x.id === card.dataset.fid); if (!f) return;
+    if (e.target.closest('[data-fsave]')) { const on = factSaved.toggle(f.id); e.target.closest('button').classList.toggle('on', on); toast(on ? 'Fact saved' : 'Removed'); }
+    if (e.target.closest('[data-fshare]')) {
+      const text = `Did you know? ${f.text}`;
+      try { navigator.share ? await navigator.share({ text, url: f.src }) : (await navigator.clipboard.writeText(text + ' ' + f.src), toast('Copied')); } catch {}
+    }
+  });
+}
+
+function viewFacts({ token, params }) {
+  const tab = ['tech', 'math', 'today', 'saved'].includes(params.get('t')) ? params.get('t') : 'all';
+  main.append(h(`<header class="page-h"><h1>${icon('bulb')} Facts</h1>
+    <p class="dim">Surprising facts from computing history, computer science and mathematics.</p></header>`));
+  main.append(h(`<div class="tabs">${[['all', 'All'], ['tech', '💻 Tech & CS'], ['math', '🧮 Math'], ['today', '📅 On this day'], ['saved', 'Saved']]
+    .map(([k, n]) => `<a class="${tab === k ? 'on' : ''}" href="#/facts${k === 'all' ? '' : '?t=' + k}">${n}</a>`).join('')}</div>`));
+  const wrap = h('<div></div>'); main.append(wrap); bindFacts(wrap);
+
+  if (tab === 'today') {
+    const d = new Date();
+    wrap.innerHTML = `<p class="mono dim small">${d.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })} in tech, computing & science · from Wikipedia</p><div class="otd">${skeletons(3)}</div>`;
+    onThisDay(d).then((list) => {
+      if (!alive(token)) return;
+      wrap.querySelector('.otd').innerHTML = list.map((e) => `
+        <a class="otd-item" ${e.url ? `href="${e.url}" target="_blank" rel="noopener"` : ''}>
+          <b class="mono">${e.year}</b><span>${esc(e.text)}</span></a>`).join('')
+        || '<div class="empty"><p class="dim">No tech events recorded for today. Check back tomorrow!</p></div>';
+    }).catch(() => { if (alive(token)) wrap.querySelector('.otd').innerHTML = '<div class="empty"><p class="dim">Couldn’t reach Wikipedia right now. Try again later.</p></div>'; });
+    return;
+  }
+  if (tab === 'saved') {
+    const ids = factSaved.ids(); const list = ids.map((id) => FACTS.find((f) => f.id === id)).filter(Boolean);
+    wrap.innerHTML = list.length ? `<div class="fact-grid">${list.map((f) => factCard(f)).join('')}</div>`
+      : `<div class="empty"><div class="empty-ic">${icon('bulb')}</div><h3>No saved facts yet</h3><p class="dim">Tap the bookmark on a fact to keep it here.</p></div>`;
+    return;
+  }
+  const today = factOfDay();
+  let list = FACTS.filter((f) => tab === 'all' || f.cat === tab);
+  // daily order: shuffled with today's seed
+  let seed = Number(new Date().toISOString().slice(0, 10).replace(/-/g, '')) + tab.length;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  list = list.map((f) => [rnd(), f]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  if (tab === 'all') list = list.filter((f) => f.id !== today.id);
+  wrap.innerHTML = `
+    ${tab === 'all' ? `<section class="fact-hero"><div class="row-h"><h2>✨ Fact of the day</h2>
+      <button class="btn-ghost sm" data-shuffle>🎲 Random fact</button></div><div class="fh-slot">${factCard(today, true)}</div></section>` : ''}
+    <div class="row-h"><h2>${tab === 'all' ? 'More facts' : factCat[tab].icon + ' ' + factCat[tab].name}</h2><span class="mono dim small">${list.length} facts</span></div>
+    <div class="fact-grid">${list.map((f) => factCard(f)).join('')}</div>`;
+  wrap.querySelector('[data-shuffle]')?.addEventListener('click', () => {
+    const f = FACTS[Math.floor(Math.random() * FACTS.length)];
+    wrap.querySelector('.fh-slot').innerHTML = factCard(f, true);
+  });
 }
 
 function viewLibrary() {
