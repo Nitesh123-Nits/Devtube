@@ -1,6 +1,6 @@
-// Windows desktop app: a dedicated window for the live web app.
+// Desktop app (Windows, macOS, Linux): a dedicated window for the live web app.
 // Updates to the website show up here automatically; the site's service worker keeps it working offline.
-const { app, BrowserWindow, shell } = require('electron');
+const { app, BrowserWindow, Menu, shell } = require('electron');
 const path = require('node:path');
 const cfg = require('./app-config.json');
 
@@ -45,5 +45,13 @@ function createWindow() {
 }
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.whenReady().then(createWindow);
-app.on('window-all-closed', () => app.quit());
+app.whenReady().then(() => {
+  // macOS needs an app/Edit menu for Cmd+C / Cmd+V / Cmd+Q; Windows & Linux stay menu-less.
+  Menu.setApplicationMenu(process.platform === 'darwin'
+    ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }])
+    : null);
+  createWindow();
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+// macOS apps stay running when the window closes (reopen from the Dock); others quit.
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

@@ -1,6 +1,6 @@
-name: Build Android & Windows apps
+name: Build Android & desktop apps
 
-# Builds an installable Android APK and Windows installer for this web app and publishes them
+# Builds an installable Android APK plus Windows, macOS and Linux apps for this web app and publishes them
 # as a GitHub Release (Releases → Latest). The apps open the live website, so normal site
 # updates reach them without rebuilding. Rebuild only when apps/ changes, or with "Run workflow".
 
@@ -79,13 +79,28 @@ jobs:
           path: dist/*.apk
           retention-days: 14
 
-  windows:
-    runs-on: windows-latest
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: --win --x64
+            files: apps/desktop/dist/*.exe
+          - os: macos-latest
+            target: --mac
+            files: apps/desktop/dist/*.dmg
+          - os: ubuntu-latest
+            target: --linux
+            files: |
+              apps/desktop/dist/*.AppImage
+              apps/desktop/dist/*.deb
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
       run:
         shell: bash
-        working-directory: apps/windows
+        working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -93,22 +108,23 @@ jobs:
           node-version: 22
       - name: Build installer
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'   # not code-signed (no paid certificates)
         run: |
           cp ../icon.png icon.png
           cp ../app.json app-config.json
           npm install --no-audit --no-fund
           npm version "$VERSION" --no-git-tag-version --allow-same-version
-          npx electron-builder --win --x64 --publish never
+          npx electron-builder ${{ matrix.target }} --publish never
           ls -la dist
       - uses: actions/upload-artifact@v4
         with:
-          name: windows
-          path: apps/windows/dist/*.exe
+          name: desktop-${{ matrix.os }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
           retention-days: 14
 
   release:
-    needs: [android, windows]
+    needs: [android, desktop]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -129,6 +145,9 @@ jobs:
           | 📱 Android | \`*-Android-$VERSION.apk\` | Open the file on your phone → allow "Install unknown apps" for your browser/Files when asked → Install. |
           | 💻 Windows | \`*-Setup-$VERSION.exe\` | Run it. If Windows SmartScreen says "Windows protected your PC", click **More info → Run anyway** (the app isn't code-signed). Adds Start menu + desktop shortcuts. |
           | 💻 Windows (no install) | \`*-Portable-$VERSION.exe\` | Just double-click to run. |
+          | 🍎 Mac (Apple Silicon M1–M4) | \`*-$VERSION-mac-arm64.dmg\` | Open it, drag the app to Applications. First launch: right-click the app → **Open** (it isn't notarized). If macOS says it's "damaged", run \`xattr -cr /Applications/$NAME.app\` in Terminal once. |
+          | 🍎 Mac (Intel) | \`*-$VERSION-mac-x64.dmg\` | Same as above. |
+          | 🐧 Linux | \`*-$VERSION-linux-x86_64.AppImage\` / \`*-amd64.deb\` | AppImage: \`chmod +x\` it and double-click (some distros need \`libfuse2\`). Debian/Ubuntu: \`sudo apt install ./*.deb\`. |
 
           The apps open the live site ($URL), so website updates appear automatically. New versions of this release install over the old one and keep your data.
           NOTES
